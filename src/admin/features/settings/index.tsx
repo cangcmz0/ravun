@@ -57,18 +57,22 @@ export function Settings() {
   const [slides, setSlides] = useState<EditableSlide[]>([])
   const [catRows, setCatRows] = useState<CategoryRow[]>([])
   const [products, setProducts] = useState<any[]>([])
+  const [savedSnap, setSavedSnap] = useState('')
 
   // Sunucudan gelen ayarı forma ve slayt/kategori düzenleyicilerine dağıtır.
   const applySettings = (settings: any) => {
-    setForm(settings)
-    setCategoryLabels(settings.categories)
-    setSlides(heroSlidesFrom(settings).map((sl) => ({ ...sl, _uid: slideUid() })))
-    setCatRows(categoryList(settings).map((label) => ({
+    const nextSlides = heroSlidesFrom(settings).map((sl) => ({ ...sl, _uid: slideUid() }))
+    const nextCats = categoryList(settings).map((label) => ({
       uid: categoryUid(),
       label,
       original: label,
       texts: { ...defaultTexts(label), ...(settings.categorySettings?.[categoryKey(label)] || {}) },
-    })))
+    }))
+    setForm(settings)
+    setCategoryLabels(settings.categories)
+    setSlides(nextSlides)
+    setCatRows(nextCats)
+    setSavedSnap(snapshot(settings, nextSlides, nextCats))
   }
 
   useEffect(() => {
@@ -98,6 +102,15 @@ export function Settings() {
         [key]: { ...f.categorySettings[key], [field]: value },
       },
     }))
+
+  // Kaydedilmemiş değişiklik var mı? (alt şerit ve sayfadan çıkarken uyarı)
+  const dirty = Boolean(form) && savedSnap !== '' && snapshot(form, slides, catRows) !== savedSnap
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
 
   const legalMissing = Boolean(form) && !(form.sellerName && form.sellerAddress && form.sellerTax)
 
@@ -146,8 +159,8 @@ export function Settings() {
               Ana sayfa metinleri, kategori kartları ve görünürlük ayarlarını buradan yönetin.
             </p>
           </div>
-          <Button onClick={handleSave} disabled={!form || saving}>
-            <Save className='size-4' /> {saving ? 'Kaydediliyor…' : 'Kaydet'}
+          <Button onClick={handleSave} disabled={!form || saving || !dirty} className='max-md:hidden'>
+            <Save className='size-4' /> {saving ? 'Kaydediliyor…' : dirty ? 'Kaydet' : 'Kaydedildi'}
           </Button>
         </div>
 
@@ -159,7 +172,7 @@ export function Settings() {
 
         <Tabs defaultValue='hero'>
           <TabsList className='w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&>button]:flex-none'>
-            <TabsTrigger value='hero'>Hero</TabsTrigger>
+            <TabsTrigger value='hero'>Slaytlar</TabsTrigger>
             <TabsTrigger value='koleksiyon'>Koleksiyon & Atölye</TabsTrigger>
             <TabsTrigger value='kategoriler'>Kategoriler</TabsTrigger>
             <TabsTrigger value='paketleme'>Paketleme & Hediye</TabsTrigger>
@@ -450,7 +463,23 @@ export function Settings() {
           </TabsContent>
         </Tabs>
         )}
+        {dirty && (
+          <div className='bg-foreground text-background sticky bottom-[calc(84px+env(safe-area-inset-bottom))] z-30 mt-6 flex items-center gap-3 rounded-xl px-4 py-3 shadow-lg md:bottom-4'>
+            <span className='text-sm font-medium'>Kaydedilmemiş değişiklikler var</span>
+            <Button variant='ghost' size='sm' className='text-background hover:bg-background/10 hover:text-background ms-auto' onClick={() => form && fetchSettings().then(applySettings).catch(() => {})} disabled={saving}>Geri al</Button>
+            <Button size='sm' onClick={handleSave} disabled={saving}><Save className='size-4' /> {saving ? 'Kaydediliyor…' : 'Kaydet'}</Button>
+          </div>
+        )}
       </Main>
     </>
   )
+}
+
+// Kaydedilmiş hal ile karşılaştırmak için ayarların özeti (_uid gibi geçici alanlar hariç)
+function snapshot(form: any, slides: any[], cats: any[]) {
+  return JSON.stringify([
+    form,
+    slides.map(({ _uid, ...sl }) => sl),
+    cats.map((c) => [c.label, c.texts]),
+  ])
 }

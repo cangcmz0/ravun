@@ -30,6 +30,13 @@ export function Coupons() {
   const [busy, setBusy] = useState(false)
 
   useEffect(() => {
+    if (!dirty) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
+
+  useEffect(() => {
     fetchCoupons().then(setList).catch((err) => setLoadError(errorMessage(err, 'Kuponlar yüklenemedi.')))
   }, [])
 
@@ -75,7 +82,7 @@ export function Coupons() {
             <Button variant='outline' onClick={() => { setList((l) => [blank(), ...(l || [])]); setDirty(true) }} disabled={!list}>
               <Plus className='size-4' /> Yeni kupon
             </Button>
-            <Button onClick={save} disabled={!list || busy || !dirty}>
+            <Button onClick={save} disabled={!list || busy || !dirty} className='max-md:hidden'>
               {busy ? <Loader2 className='size-4 animate-spin' /> : <Save className='size-4' />} Kaydet
             </Button>
           </div>
@@ -170,7 +177,14 @@ export function Coupons() {
             })}
           </div>
         )}
-        {dirty && <p className='text-muted-foreground mt-4 text-sm'>Kaydedilmemiş değişiklikler var.</p>}
+        {dirty && (
+          <div className='bg-foreground text-background sticky bottom-[calc(84px+env(safe-area-inset-bottom))] z-30 mt-6 flex items-center gap-3 rounded-xl px-4 py-3 shadow-lg md:bottom-4'>
+            <span className='text-sm font-medium'>Kaydedilmemiş değişiklikler var</span>
+            <Button size='sm' className='ms-auto' onClick={save} disabled={busy}>
+              {busy ? <Loader2 className='size-4 animate-spin' /> : <Save className='size-4' />} Kaydet
+            </Button>
+          </div>
+        )}
       </Main>
     </>
   )

@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Mail, MailOpen, Trash2 } from 'lucide-react'
+import { Mail, MailOpen, MessageCircle, Phone, Trash2 } from 'lucide-react'
+import { useInbox } from '@/stores/inbox-store'
+import { cn } from '@/lib/utils'
 import { deleteMessage, errorMessage, fetchMessages, setMessageRead } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -25,6 +27,7 @@ export function Messages() {
   const [loaded, setLoaded] = useState(false)
   const [loadError, setLoadError] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<any>(null)
+  const refreshInbox = useInbox((st) => st.refresh)
 
   useEffect(() => {
     fetchMessages()
@@ -39,10 +42,14 @@ export function Messages() {
     try {
       await setMessageRead(m.id, !m.read)
       setMessages((list) => list.map((x) => (x.id === m.id ? { ...x, read: !m.read } : x)))
+      refreshInbox()
     } catch (err) {
       toast.error(`Güncellenemedi: ${errorMessage(err)}`)
     }
   }
+
+  // Müşteriye yanıt verilince mesaj okundu sayılır
+  const markRead = (m: any) => { if (!m.read) toggleRead(m) }
 
   const handleDelete = async () => {
     const target = deleteTarget
@@ -52,6 +59,7 @@ export function Messages() {
       await deleteMessage(target.id)
       setMessages((list) => list.filter((x) => x.id !== target.id))
       toast.success('Mesaj silindi')
+      refreshInbox()
     } catch (err) {
       toast.error(`Silinemedi: ${errorMessage(err)}`)
     }
@@ -72,36 +80,47 @@ export function Messages() {
         ) : loadError ? (
           <p className='text-destructive py-10 text-center text-sm'>{loadError}</p>
         ) : messages.length === 0 ? (
-          <p className='text-muted-foreground py-10 text-center text-sm'>Henüz mesaj yok.</p>
+          <p className='text-muted-foreground bg-card rounded-xl border border-dashed py-14 text-center text-sm'>Henüz mesaj yok. Sitedeki iletişim formundan gelenler burada görünür.</p>
         ) : (
           <div className='grid gap-3'>
             {messages.map((m) => {
               const phone = String(m.telefon || '').replace(WA_NUMBER_RE, '')
               return (
-                <div key={m.id} className={`rounded-md border p-4 ${m.read ? '' : 'border-primary/50 bg-primary/5'}`}>
+                <article key={m.id} className={cn('bg-card rounded-xl border p-4', !m.read && 'border-primary/60 shadow-[0_0_0_3px] shadow-primary/10')}>
                   <div className='flex flex-wrap items-center gap-2'>
+                    {!m.read && <span className='bg-primary size-2 rounded-full' aria-label='Okunmamış' />}
                     <strong>{m.isim}</strong>
-                    {!m.read && <Badge>Yeni</Badge>}
                     {m.parca && <Badge variant='outline'>{m.parca}</Badge>}
                     <span className='text-muted-foreground ms-auto text-xs'>{formatDate(m.createdAt)}</span>
                   </div>
-                  <div className='text-muted-foreground mt-1 flex flex-wrap gap-x-4 text-sm'>
-                    <a href={`mailto:${m.eposta}`} className='hover:underline'>{m.eposta}</a>
-                    {m.telefon && <a href={`tel:${m.telefon}`} className='hover:underline'>{m.telefon}</a>}
+                  <p className='text-muted-foreground mt-0.5 text-sm'>{[m.eposta, m.telefon].filter(Boolean).join(' · ')}</p>
+                  {m.mesaj && <p className='mt-3 text-sm leading-relaxed whitespace-pre-line'>{m.mesaj}</p>}
+                  <div className='mt-4 flex flex-wrap items-center gap-2 border-t pt-3'>
                     {phone.length >= 10 && (
-                      <a href={`https://wa.me/${phone.startsWith('0') ? `9${phone}` : phone}`} target='_blank' rel='noreferrer' className='hover:underline'>WhatsApp</a>
+                      <Button size='sm' variant='outline' asChild className='text-[#128C4B]'>
+                        <a href={`https://wa.me/${phone.startsWith('0') ? `9${phone}` : phone.length === 10 ? `90${phone}` : phone}`} target='_blank' rel='noreferrer' onClick={() => markRead(m)}><MessageCircle className='size-4' /> WhatsApp</a>
+                      </Button>
                     )}
+                    {m.eposta && (
+                      <Button size='sm' variant='outline' asChild>
+                        <a href={`mailto:${m.eposta}?subject=${encodeURIComponent('Ravun Atölye — mesajınız hakkında')}`} onClick={() => markRead(m)}><Mail className='size-4' /> E-posta</a>
+                      </Button>
+                    )}
+                    {m.telefon && (
+                      <Button size='sm' variant='outline' asChild>
+                        <a href={`tel:${m.telefon}`} onClick={() => markRead(m)}><Phone className='size-4' /> Ara</a>
+                      </Button>
+                    )}
+                    <div className='ms-auto flex gap-1'>
+                      <Button variant='ghost' size='sm' onClick={() => toggleRead(m)} className='text-muted-foreground'>
+                        {m.read ? <><Mail className='size-4' /> Okunmadı yap</> : <><MailOpen className='size-4' /> Okundu</>}
+                      </Button>
+                      <Button variant='ghost' size='icon' onClick={() => setDeleteTarget(m)} aria-label='Mesajı sil'>
+                        <Trash2 className='text-destructive size-4' />
+                      </Button>
+                    </div>
                   </div>
-                  {m.mesaj && <p className='mt-2 whitespace-pre-line text-sm'>{m.mesaj}</p>}
-                  <div className='mt-3 flex gap-2'>
-                    <Button variant='outline' size='sm' onClick={() => toggleRead(m)}>
-                      {m.read ? <><Mail className='me-1 size-4' />Okunmadı yap</> : <><MailOpen className='me-1 size-4' />Okundu yap</>}
-                    </Button>
-                    <Button variant='ghost' size='sm' onClick={() => setDeleteTarget(m)}>
-                      <Trash2 className='text-destructive me-1 size-4' />Sil
-                    </Button>
-                  </div>
-                </div>
+                </article>
               )
             })}
           </div>

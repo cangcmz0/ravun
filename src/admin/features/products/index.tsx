@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
-import { Copy, ExternalLink, Eye, EyeOff, GripVertical, ImageOff, Pencil, Plus, Search, Trash2 } from 'lucide-react'
+import { Copy, ExternalLink, Eye, EyeOff, GripVertical, ImageOff, MoreHorizontal, Pencil, Plus, Search, Trash2, X } from 'lucide-react'
+import { useSearch, useNavigate } from '@tanstack/react-router'
 import {
   DndContext,
   KeyboardSensor,
@@ -35,12 +36,13 @@ import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
 import {
@@ -76,6 +78,8 @@ export function Products() {
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false)
 
   const [loadError, setLoadError] = useState('')
+  const search = useSearch({ strict: false }) as { new?: string }
+  const navigate = useNavigate()
 
   useEffect(() => {
     // Kategori listesi Site ayarları → Kategoriler'den gelir. Ürünler etiketleri
@@ -88,6 +92,20 @@ export function Products() {
       .catch((err) => setLoadError(errorMessage(err, 'Ürünler yüklenemedi.')))
       .finally(() => setLoaded(true))
   }, [])
+
+  // Panel'deki "Yeni ürün" kısayolu: /products?new=1
+  useEffect(() => {
+    if (search.new && loaded) {
+      setEditing(null); setDuplicateOf(null); setDialogOpen(true)
+      navigate({ to: '/products', search: {}, replace: true })
+    }
+  }, [search.new, loaded, navigate])
+
+  const categoryCounts = useMemo(() => {
+    const c: Record<string, number> = {}
+    for (const p of products) { const k = categoryKey(p.category); c[k] = (c[k] || 0) + 1 }
+    return c
+  }, [products])
 
   // Değişiklik ekranda hemen görünür, ardından sunucuya kaydedilir; kayıt
   // başarısız olursa önceki hale geri dönülür.
@@ -193,39 +211,47 @@ export function Products() {
     <>
       <Header />
       <Main>
-        <div className='mb-4 flex flex-wrap items-center justify-between gap-2'>
+        <div className='mb-4 flex items-end justify-between gap-3'>
           <div>
             <h1 className='text-2xl font-bold tracking-tight'>Ürünler</h1>
-            <p className='text-muted-foreground text-sm'>{products.length} ürün · değişiklikler sitede yaklaşık 30 sn içinde görünür</p>
+            <p className='text-muted-foreground text-sm'>
+              {products.filter((p) => p.visible !== false).length} sitede · {products.filter((p) => p.visible === false).length} gizli · değişiklikler ~30 sn içinde sitede
+            </p>
           </div>
-          <Button onClick={openAdd}><Plus className='me-1 size-4' /> Yeni Ürün</Button>
+          <Button onClick={openAdd} className='shrink-0'><Plus className='size-4' /> Yeni ürün</Button>
         </div>
 
-        <div className='mb-4 flex flex-wrap items-center gap-2'>
-          <div className='relative w-full max-w-xs'>
-            <Search className='text-muted-foreground absolute start-2.5 top-2.5 size-4' />
-            <Input placeholder='Ürün veya parça no ara…' value={query} onChange={(e) => setQuery(e.target.value)} className='ps-8' />
+        <div className='mb-3 space-y-3'>
+          <div className='relative'>
+            <Search className='text-muted-foreground absolute start-3 top-1/2 size-4 -translate-y-1/2' />
+            <Input placeholder='Ürün adı veya parça no ara…' value={query} onChange={(e) => setQuery(e.target.value)} className='bg-card h-11 ps-9 pe-9' />
+            {query && (
+              <button type='button' onClick={() => setQuery('')} className='text-muted-foreground absolute end-3 top-1/2 -translate-y-1/2' aria-label='Aramayı temizle'><X className='size-4' /></button>
+            )}
           </div>
-          <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-            <SelectTrigger className='w-48'><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {['Tümü', ...categories].map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}
-            </SelectContent>
-          </Select>
-          {selected.length > 0 && (
-            <div className='ms-auto flex items-center gap-2'>
-              <span className='text-muted-foreground text-sm'>{selected.length} seçili</span>
-              <Button variant='outline' size='sm' onClick={() => handleBulkVisibility(true)}><Eye className='me-1 size-4' />Görünür yap</Button>
-              <Button variant='outline' size='sm' onClick={() => handleBulkVisibility(false)}><EyeOff className='me-1 size-4' />Gizle</Button>
-              <Button variant='destructive' size='sm' onClick={() => setBulkDeleteOpen(true)}><Trash2 className='me-1 size-4' />Sil</Button>
-            </div>
-          )}
+          <div className='-mx-4 flex gap-2 overflow-x-auto px-4 pb-1 [scrollbar-width:none]'>
+            {['Tümü', ...categories].map((c) => {
+              const n = c === 'Tümü' ? products.length : categoryCounts[categoryKey(c)] || 0
+              const on = categoryFilter === c
+              return (
+                <button
+                  key={c}
+                  type='button'
+                  onClick={() => setCategoryFilter(c)}
+                  className={cn('flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-sm font-medium transition-colors', on ? 'border-foreground bg-foreground text-background' : 'bg-card hover:bg-muted', !on && n === 0 && 'opacity-55')}
+                >
+                  {c}
+                  <span className={cn('rounded-full px-1.5 text-xs tabular-nums', on ? 'bg-background/20' : 'bg-muted')}>{n}</span>
+                </button>
+              )
+            })}
+          </div>
         </div>
 
         <p className='text-muted-foreground mb-3 text-xs'>
           {canReorder
-            ? 'Sıralamayı değiştirmek için ürünü soldaki tutamaçtan (⋮⋮) tutup sürükleyin; sitedeki sıra da değişir.'
-            : 'Sıralamayı değiştirmek için arama ve kategori filtresini kaldırın.'}
+            ? 'Sitedeki sırayı değiştirmek için ürünü ⋮⋮ tutamacından tutup sürükleyin.'
+            : 'Sıralamak için arama ve kategori filtresini kaldırın.'}
         </p>
         <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={handleDragEnd}>
         <SortableContext items={filtered.map((p) => p.id)} strategy={verticalListSortingStrategy}>
@@ -240,41 +266,32 @@ export function Products() {
           ) : filtered.map((p) => {
             const meta = PRODUCT_STATUS[normalizeProductStatus(p.status, p)]
             return (
-              <SortableItem key={p.id} id={p.id} disabled={!canReorder} className={`rounded-lg border bg-card p-3 ${selected.includes(p.id) ? 'ring-2 ring-primary' : ''}`}>
+              <SortableItem key={p.id} id={p.id} disabled={!canReorder} className={cn('bg-card rounded-xl border', selected.includes(p.id) && 'ring-primary ring-2')}>
                 {(handle) => (<>
-                <div className='flex gap-3'>
-                  <DragHandle handle={handle} disabled={!canReorder} className='-ms-1 self-center' />
-                  {p.image ? (
-                    <img src={p.image} alt={p.title} className='size-16 shrink-0 rounded-md border object-cover' />
-                  ) : (
-                    <div className='bg-muted flex size-16 shrink-0 items-center justify-center rounded-md border'><ImageOff className='text-muted-foreground size-5' /></div>
-                  )}
-                  <div className='min-w-0 flex-1'>
-                    <div className='flex items-start justify-between gap-2'>
-                      <div className='min-w-0'>
-                        <p className='truncate font-medium'>{p.title}</p>
-                        <p className='text-muted-foreground text-xs'>{p.certificateNo} · {p.category}</p>
-                      </div>
-                      <Checkbox checked={selected.includes(p.id)} onCheckedChange={() => toggleSelect(p.id)} aria-label={`${p.title} seç`} />
-                    </div>
-                    <div className='mt-1 flex flex-wrap items-center gap-2'>
-                      <span className='font-semibold'>{money(p.price)}</span>
-                      <Badge variant='secondary' className={TONE_CLASS[meta.tone] || TONE_CLASS.available}>{meta.label}</Badge>
-                      {p.archiveVisible && <Badge variant='outline'>Arşiv</Badge>}
-                    </div>
-                  </div>
+                <div className='flex items-center gap-2 p-3 pe-2'>
+                  <DragHandle handle={handle} disabled={!canReorder} className='-ms-1' />
+                  <button type='button' onClick={() => openEdit(p)} className={cn('flex min-w-0 flex-1 items-center gap-3 text-start', p.visible === false && 'opacity-55')}>
+                    {p.image ? (
+                      <img src={p.image} alt='' className='size-16 shrink-0 rounded-lg border object-cover' />
+                    ) : (
+                      <div className='bg-muted flex size-16 shrink-0 items-center justify-center rounded-lg border'><ImageOff className='text-muted-foreground size-5' /></div>
+                    )}
+                    <span className='min-w-0 flex-1'>
+                      <span className='block truncate font-semibold'>{p.title}</span>
+                      <span className='text-muted-foreground block truncate text-xs'>{p.certificateNo} · {p.category}</span>
+                      <span className='mt-1 flex flex-wrap items-center gap-1.5'>
+                        <span className='text-sm font-bold tabular-nums'>{money(p.price)}</span>
+                        <Badge variant='secondary' className={TONE_CLASS[meta.tone] || TONE_CLASS.available}>{meta.label}</Badge>
+                        {p.visible === false && <Badge variant='outline'>Gizli</Badge>}
+                      </span>
+                    </span>
+                  </button>
+                  <RowMenu p={p} url={siteUrl(p)} selected={selected.includes(p.id)} onSelect={() => toggleSelect(p.id)} onDuplicate={() => openDuplicate(p)} onDelete={() => setDeleteTarget(p)} />
                 </div>
-                <div className='mt-3 flex flex-wrap items-center justify-between gap-2 border-t pt-3'>
-                  <div className='flex items-center gap-4 text-sm'>
-                    <label className='flex items-center gap-2'><Switch checked={p.visible !== false} onCheckedChange={() => toggleVisible(p)} aria-label='Sitede görünür' />Görünür</label>
-                    <label className='flex items-center gap-2'><Switch checked={!!p.homeVisible} onCheckedChange={() => toggleHome(p)} aria-label='Ana sayfada göster' />Ana sayfa</label>
-                  </div>
-                  <div className='flex items-center gap-1'>
-                    <SiteLink p={p} url={siteUrl(p)} />
-                    <Button variant='ghost' size='icon' onClick={() => openDuplicate(p)} aria-label='Kopyala' title='Kopyasını oluştur'><Copy className='size-4' /></Button>
-                    <Button variant='ghost' size='icon' onClick={() => openEdit(p)} aria-label='Düzenle'><Pencil className='size-4' /></Button>
-                    <Button variant='ghost' size='icon' onClick={() => setDeleteTarget(p)} aria-label='Sil'><Trash2 className='text-destructive size-4' /></Button>
-                  </div>
+                <div className='flex items-center gap-4 border-t px-3 py-2 text-sm'>
+                  <label className='flex items-center gap-2'><Switch checked={p.visible !== false} onCheckedChange={() => toggleVisible(p)} aria-label='Sitede görünür' />Sitede</label>
+                  <label className='flex items-center gap-2'><Switch checked={!!p.homeVisible} onCheckedChange={() => toggleHome(p)} aria-label='Ana sayfada göster' />Ana sayfa</label>
+                  <Button variant='outline' size='sm' className='ms-auto' onClick={() => openEdit(p)}><Pencil className='size-3.5' /> Düzenle</Button>
                 </div>
                 </>)}
               </SortableItem>
@@ -283,7 +300,7 @@ export function Products() {
         </div>
 
         {/* ── Masaüstü: tablo ── */}
-        <div className='hidden overflow-x-auto rounded-md border md:block'>
+        <div className='bg-card hidden overflow-x-auto rounded-xl border md:block'>
           <Table>
             <TableHeader>
               <TableRow>
@@ -323,10 +340,10 @@ export function Products() {
                         ) : (
                           <div className='bg-muted flex size-10 items-center justify-center rounded-md border'><ImageOff className='text-muted-foreground size-4' /></div>
                         )}
-                        <div>
+                        <button type='button' onClick={() => openEdit(p)} className='text-start hover:underline'>
                           <div className='font-medium'>{p.title}</div>
-                          <div className='text-muted-foreground text-xs'>{p.certificateNo}</div>
-                        </div>
+                          <div className='text-muted-foreground text-xs'>{p.certificateNo}{p.visible === false ? ' · gizli' : ''}</div>
+                        </button>
                       </div>
                     </TableCell>
                     <TableCell>{p.category}</TableCell>
@@ -338,11 +355,9 @@ export function Products() {
                     <TableCell className='text-center'><Switch checked={p.visible !== false} onCheckedChange={() => toggleVisible(p)} aria-label='Sitede görünür' /></TableCell>
                     <TableCell className='text-center'><Switch checked={!!p.homeVisible} onCheckedChange={() => toggleHome(p)} aria-label='Ana sayfada göster' /></TableCell>
                     <TableCell className='text-end'>
-                      <div className='flex items-center justify-end gap-0.5'>
-                        <SiteLink p={p} url={siteUrl(p)} />
-                        <Button variant='ghost' size='icon' onClick={() => openDuplicate(p)} aria-label='Kopyala' title='Kopyasını oluştur'><Copy className='size-4' /></Button>
-                        <Button variant='ghost' size='icon' onClick={() => openEdit(p)} aria-label='Düzenle'><Pencil className='size-4' /></Button>
-                        <Button variant='ghost' size='icon' onClick={() => setDeleteTarget(p)} aria-label='Sil'><Trash2 className='text-destructive size-4' /></Button>
+                      <div className='flex items-center justify-end gap-1'>
+                        <Button variant='outline' size='sm' onClick={() => openEdit(p)}><Pencil className='size-3.5' /> Düzenle</Button>
+                        <RowMenu p={p} url={siteUrl(p)} onDuplicate={() => openDuplicate(p)} onDelete={() => setDeleteTarget(p)} />
                       </div>
                     </TableCell>
                     </>)}
@@ -354,6 +369,18 @@ export function Products() {
         </div>
         </SortableContext>
         </DndContext>
+
+        {selected.length > 0 && (
+          <div className='bg-foreground text-background sticky bottom-[calc(84px+env(safe-area-inset-bottom))] z-30 mt-4 flex flex-wrap items-center gap-2 rounded-xl px-3 py-2.5 shadow-lg md:bottom-4'>
+            <span className='text-sm font-medium'>{selected.length} ürün seçili</span>
+            <div className='ms-auto flex flex-wrap gap-1.5'>
+              <Button size='sm' variant='secondary' onClick={() => handleBulkVisibility(true)}><Eye className='size-4' /> Göster</Button>
+              <Button size='sm' variant='secondary' onClick={() => handleBulkVisibility(false)}><EyeOff className='size-4' /> Gizle</Button>
+              <Button size='sm' variant='destructive' onClick={() => setBulkDeleteOpen(true)}><Trash2 className='size-4' /> Sil</Button>
+              <Button size='sm' variant='ghost' className='text-background hover:bg-background/10 hover:text-background' onClick={() => setSelected([])} aria-label='Seçimi kaldır'><X className='size-4' /></Button>
+            </div>
+          </div>
+        )}
       </Main>
 
       <ProductFormDialog
@@ -432,18 +459,31 @@ function DragHandle({ handle, disabled, className = '' }: { handle: Record<strin
   )
 }
 
-// "Sitede gör": gizli ürünler sitede açılmadığı için pasif gösterilir.
-function SiteLink({ p, url }: { p: any; url: string }) {
-  if (p.visible === false) {
-    return (
-      <Button variant='ghost' size='icon' disabled aria-label='Sitede gör' title='Gizli ürün sitede görünmez'>
-        <ExternalLink className='size-4' />
-      </Button>
-    )
-  }
+// Seyrek kullanılan işlemler "⋯" menüsünde: sitede gör, kopyala, seç, sil
+function RowMenu({ p, url, selected, onSelect, onDuplicate, onDelete }: {
+  p: any
+  url: string
+  selected?: boolean
+  onSelect?: () => void
+  onDuplicate: () => void
+  onDelete: () => void
+}) {
   return (
-    <Button variant='ghost' size='icon' asChild>
-      <a href={url} target='_blank' rel='noreferrer' aria-label='Sitede gör' title='Sitede gör'><ExternalLink className='size-4' /></a>
-    </Button>
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button variant='ghost' size='icon' aria-label={`${p.title} için diğer işlemler`}><MoreHorizontal className='size-4' /></Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align='end' className='w-52'>
+        {p.visible === false ? (
+          <DropdownMenuItem disabled><ExternalLink /> Sitede gör (gizli ürün)</DropdownMenuItem>
+        ) : (
+          <DropdownMenuItem asChild><a href={url} target='_blank' rel='noreferrer'><ExternalLink /> Sitede gör</a></DropdownMenuItem>
+        )}
+        <DropdownMenuItem onClick={onDuplicate}><Copy /> Kopyasını oluştur</DropdownMenuItem>
+        {onSelect && <DropdownMenuItem onClick={onSelect}><Checkbox checked={!!selected} className='pointer-events-none' /> {selected ? 'Seçimi kaldır' : 'Toplu işlem için seç'}</DropdownMenuItem>}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem variant='destructive' onClick={onDelete}><Trash2 /> Sil</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
   )
 }
