@@ -31,11 +31,9 @@ import { errorMessage, fetchProducts, fetchSettings, saveProducts } from '@/lib/
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
-import { ConfigDrawer } from '@/components/config-drawer'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
-import { ProfileDropdown } from '@/components/profile-dropdown'
 import {
   Select,
   SelectContent,
@@ -53,7 +51,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
-import { ThemeSwitch } from '@/components/theme-switch'
 import { ProductFormDialog } from './components/product-form-dialog'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -194,13 +191,7 @@ export function Products() {
 
   return (
     <>
-      <Header>
-        <div className='ms-auto flex items-center gap-2'>
-          <ThemeSwitch />
-          <ConfigDrawer />
-          <ProfileDropdown />
-        </div>
-      </Header>
+      <Header />
       <Main>
         <div className='mb-4 flex flex-wrap items-center justify-between gap-2'>
           <div>

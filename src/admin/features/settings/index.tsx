@@ -13,16 +13,13 @@ import {
   CardHeader,
   CardTitle,
 } from '@/components/ui/card'
-import { ConfigDrawer } from '@/components/config-drawer'
 import { Header } from '@/components/layout/header'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Main } from '@/components/layout/main'
-import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Switch } from '@/components/ui/switch'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Textarea } from '@/components/ui/textarea'
-import { ThemeSwitch } from '@/components/theme-switch'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -139,13 +136,7 @@ export function Settings() {
 
   return (
     <>
-      <Header>
-        <div className='ms-auto flex items-center gap-2'>
-          <ThemeSwitch />
-          <ConfigDrawer />
-          <ProfileDropdown />
-        </div>
-      </Header>
+      <Header />
 
       <Main>
         <div className='mb-4 flex flex-wrap items-center justify-between gap-2'>

@@ -4,12 +4,9 @@ import { Mail, MailOpen, Trash2 } from 'lucide-react'
 import { deleteMessage, errorMessage, fetchMessages, setMessageRead } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import { ConfigDrawer } from '@/components/config-drawer'
 import { ConfirmDialog } from '@/components/confirm-dialog'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
-import { ProfileDropdown } from '@/components/profile-dropdown'
-import { ThemeSwitch } from '@/components/theme-switch'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -62,13 +59,7 @@ export function Messages() {
 
   return (
     <>
-      <Header>
-        <div className='ms-auto flex items-center gap-2'>
-          <ThemeSwitch />
-          <ConfigDrawer />
-          <ProfileDropdown />
-        </div>
-      </Header>
+      <Header />
       <Main>
         <div className='mb-4'>
           <h1 className='text-2xl font-bold tracking-tight'>Mesajlar</h1>

@@ -12,15 +12,12 @@ import {
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { ConfigDrawer } from '@/components/config-drawer'
 import { Header } from '@/components/layout/header'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Main } from '@/components/layout/main'
-import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { ThemeSwitch } from '@/components/theme-switch'
 
 const EVENTS = [
   ['orders', 'Yeni sipariş', 'Ürünler, tutar, müşteri adı ve telefonuyla.'],
@@ -111,13 +108,7 @@ export function Notifications() {
 
   return (
     <>
-      <Header>
-        <div className='ms-auto flex items-center gap-2'>
-          <ThemeSwitch />
-          <ConfigDrawer />
-          <ProfileDropdown />
-        </div>
-      </Header>
+      <Header />
       <Main>
         <div className='mb-4'>
           <h1 className='text-2xl font-bold tracking-tight'>Bildirimler</h1>

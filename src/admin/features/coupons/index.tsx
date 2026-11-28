@@ -6,14 +6,11 @@ import { money } from '@/lib/ravun-data'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { ConfigDrawer } from '@/components/config-drawer'
 import { Header } from '@/components/layout/header'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Main } from '@/components/layout/main'
-import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Switch } from '@/components/ui/switch'
-import { ThemeSwitch } from '@/components/theme-switch'
 
 const blank = (): Coupon => ({
   code: '', type: 'percent', value: 10, minTotal: 0, maxUses: 0, used: 0, expiresAt: '', active: true, note: '',
@@ -65,13 +62,7 @@ export function Coupons() {
 
   return (
     <>
-      <Header>
-        <div className='ms-auto flex items-center gap-2'>
-          <ThemeSwitch />
-          <ConfigDrawer />
-          <ProfileDropdown />
-        </div>
-      </Header>
+      <Header />
       <Main>
         <div className='mb-4 flex flex-wrap items-end justify-between gap-3'>
           <div>
