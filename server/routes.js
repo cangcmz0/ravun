@@ -100,10 +100,22 @@ async function sitemap(req) {
   return { status: 200, headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }, body: Buffer.from(xml) }
 }
 
+// ── BOT ÖNLEMİ ──
+// Site formları görünmez bir tuzak alan (website) ve sayfanın açık kalma süresini (_t, ms)
+// gönderir. Tuzak doluysa ya da form 2 saniyeden kısa sürede gönderildiyse istek bir
+// bottan gelmiştir: kayıt yapılmaz. (_t göndermeyen eski önbellekli sayfalar etkilenmez.)
+export function looksLikeBot(body) {
+  if (typeof body?.website === 'string' && body.website.trim()) return true
+  const t = Number(body?._t)
+  return Number.isFinite(t) && t >= 0 && t < 2000
+}
+
+const EMAIL_RE = /^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/i
+
 // Üye olmadan sipariş veren müşterinin isteğe bağlı e-postası (durum bildirimleri için)
 function guestEmail(value) {
   const e = String(value || '').trim().toLowerCase().slice(0, 120)
-  return /^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/.test(e) ? e : ''
+  return EMAIL_RE.test(e) ? e : ''
 }
 
 function makeOrderNo() {
@@ -251,6 +263,10 @@ async function createOrder(req) {
   const body = req.body || {}
   const items = Array.isArray(body.items) ? body.items.slice(0, 50) : []
   if (!items.length) return fail(400, 'Sepet boş.')
+  if (looksLikeBot(body)) return fail(400, 'Sipariş alınamadı. Sayfayı yenileyip tekrar deneyin.')
+  // Müşteriye dönülebilmesi için ad ve telefon sunucuda da zorunlu.
+  if (cleanText(body.customerName, 90).length < 2) return fail(400, 'Lütfen adınızı yazın.', { field: 'name' })
+  if (String(body.customerPhone || '').replace(/\D/g, '').length < 10) return fail(400, 'Geçerli bir telefon numarası yazın.', { field: 'phone' })
   // Ön bilgilendirme formu ve mesafeli satış sözleşmesi siparişten önce onaylanmalı.
   if (body.acceptedTerms !== true) return fail(400, 'Siparişi tamamlamak için ön bilgilendirme formunu ve mesafeli satış sözleşmesini onaylayın.')
   const result = await tx(async (client) => {
@@ -464,6 +480,7 @@ async function createReview(req) {
   const productId = Math.round(Number(req.body?.productId))
   const { name, text, rating } = sanitizeReviewInput(req.body)
   if (!Number.isFinite(productId) || !name || !text) return fail(400, 'Ad ve yorum zorunludur.')
+  if (looksLikeBot(req.body)) return json(201, { ok: true, pending: true }) // bot: kaydetmeden "tamam" de
   const rl = await rateLimit(`review:${req.ip}`, 5, 60 * 60 * 1000)
   if (!rl.ok) return fail(429, 'Çok fazla yorum gönderildi. Lütfen daha sonra tekrar deneyin.', { retryAfter: rl.retryAfter })
   const rawPhotos = Array.isArray(req.body?.photos) ? req.body.photos : []
@@ -505,6 +522,8 @@ async function markHelpful(req, id) {
 async function createMessage(req) {
   const msg = sanitizeContactInput(req.body)
   if (!msg.isim || !msg.eposta) return fail(400, 'İsim ve e-posta zorunludur.')
+  if (!EMAIL_RE.test(msg.eposta)) return fail(400, 'E-posta adresini kontrol edin.')
+  if (looksLikeBot(req.body)) return json(201, { ok: true }) // bot: kaydetmeden "tamam" de
   const rl = await rateLimit(`message:${req.ip}`, 5, 60 * 60 * 1000)
   if (!rl.ok) return fail(429, 'Çok fazla mesaj gönderildi. Lütfen daha sonra tekrar deneyin.', { retryAfter: rl.retryAfter })
   const p = await db()
@@ -524,6 +543,10 @@ async function getImage(id) {
       'Content-Type': rows[0].mime,
       'Cache-Control': 'public, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
+      // Başka sitelerin fotoğrafları kendi sayfalarına gömmesini engeller
+      // (WhatsApp/Google gibi önizleme botları doğrudan indirdiği için etkilenmez).
+      'Cross-Origin-Resource-Policy': 'same-site',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
     },
     body: rows[0].data,
   }
@@ -534,32 +557,48 @@ const IMAGE_TYPES = { 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'p
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024
 const REVIEW_IMAGE_BYTES = 900 * 1024 // müşteri fotoğrafları tarayıcıda küçültülüp gelir
 
+export function imageMatchesType(buf, mime) {
+  if (!buf || buf.length < 12) return false
+  const ascii = (a, b) => buf.subarray(a, b).toString('latin1')
+  if (mime === 'image/jpeg') return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff
+  if (mime === 'image/png') return buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  if (mime === 'image/gif') return ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a'
+  if (mime === 'image/webp') return ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP'
+  return false
+}
+
 async function saveImage(client, dataUrl, maxBytes = MAX_IMAGE_BYTES) {
   const m = /^data:(image\/(?:webp|jpeg|png|gif));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''))
   if (!m) { const e = new Error('Desteklenmeyen görsel biçimi (WebP, JPEG, PNG, GIF).'); e.status = 400; throw e }
   const buf = Buffer.from(m[2], 'base64')
+  // Dosyanın gerçekten beyan edilen türde bir görsel olduğu içeriğinden kontrol edilir.
+  if (!imageMatchesType(buf, m[1])) { const e = new Error('Dosya geçerli bir görsel değil.'); e.status = 400; throw e }
   if (!buf.length || buf.length > maxBytes) { const e = new Error(`Görsel çok büyük (en fazla ${Math.round(maxBytes / 1024 / 1024 * 10) / 10} MB).`); e.status = 413; throw e }
   const id = `${crypto.randomBytes(12).toString('hex')}.${IMAGE_TYPES[m[1]]}`
   await client.query('INSERT INTO images (id, mime, data) VALUES ($1, $2, $3)', [id, m[1], buf])
   return `/api/images/${id}`
 }
 
+// Hatalı PIN: IP başına 5 deneme / 15 dk. Ayrıca farklı IP'lerden toplu denemeye
+// karşı tüm girişler için genel bir sınır vardır (100 hatalı deneme / 15 dk).
+const LOGIN_GLOBAL_MAX = 100
+
 async function login(req) {
   if (!(await adminConfigured())) return fail(503, 'Sunucuda ADMIN_PIN tanımlı değil. Kurulum adımlarına bakın.')
   const key = `login:${req.ip}`
-  const check = await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS, { consume: false })
-  if (!check.ok) return fail(429, 'Çok fazla hatalı deneme. Bir süre bekleyin.', { retryAfter: check.retryAfter })
+  const locked = (retryAfter) => fail(429, 'Çok fazla hatalı deneme. Bir süre bekleyin.', { retryAfter: retryAfter || LOGIN_LOCK_MS / 1000 })
+  // Deneme önce sayılır (aynı anda gönderilen istekler sınırı aşamasın), başarılı girişte sıfırlanır.
+  const attempt = await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS)
+  if (!attempt.ok) return locked(attempt.retryAfter)
+  const global = await rateLimit('login:all', LOGIN_GLOBAL_MAX, LOGIN_LOCK_MS, { consume: false })
+  if (!global.ok) return locked(global.retryAfter)
   if (await verifyPin(req.body?.pin)) {
     await clearRateLimit(key)
     return json(200, { ok: true }, { 'Set-Cookie': await createSessionCookie(req.secure), ...NO_STORE })
   }
-  const after = await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS)
-  const remaining = after.ok ? after.remaining : 0
-  if (remaining <= 0) {
-    const locked = await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS, { consume: false })
-    return fail(429, 'Çok fazla hatalı deneme. Bir süre bekleyin.', { retryAfter: locked.retryAfter || LOGIN_LOCK_MS / 1000 })
-  }
-  return fail(401, 'Hatalı PIN.', { remaining })
+  await rateLimit('login:all', LOGIN_GLOBAL_MAX, LOGIN_LOCK_MS)
+  if (attempt.remaining <= 0) return locked(attempt.retryAfter)
+  return fail(401, 'Hatalı PIN.', { remaining: attempt.remaining })
 }
 
 async function adminRoute(req, seg) {
@@ -699,7 +738,12 @@ async function adminRoute(req, seg) {
       return json(200, { review: reviewRow(rows[0]) }, NO_STORE)
     }
     if (m === 'DELETE') {
-      await p.query('DELETE FROM reviews WHERE id = $1', [rid])
+      // Yorumun fotoğrafları da silinir (veritabanında sahipsiz görsel kalmasın).
+      const { rows } = await p.query('DELETE FROM reviews WHERE id = $1 RETURNING photos', [rid])
+      const ids = (Array.isArray(rows[0]?.photos) ? rows[0].photos : [])
+        .map((u) => String(u).replace(/^\/api\/images\//, ''))
+        .filter((x) => /^[a-f0-9]{24}\.(webp|jpg|png|gif)$/.test(x))
+      if (ids.length) await p.query('DELETE FROM images WHERE id = ANY($1::text[])', [ids])
       return json(200, { ok: true }, NO_STORE)
     }
   }
@@ -756,12 +800,9 @@ async function adminRoute(req, seg) {
     if (m === 'GET') return json(200, { pin: await pinInfo() }, NO_STORE)
     // Mevcut PIN her değişiklikte yeniden sorulur; yanlış denemeler girişle aynı şekilde sınırlanır.
     const key = `pin:${req.ip}`
-    const check = await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS, { consume: false })
+    const check = await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS)
     if (!check.ok) return fail(429, 'Çok fazla hatalı deneme. Bir süre bekleyin.', { retryAfter: check.retryAfter })
-    if (!(await verifyPin(req.body?.current))) {
-      await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS)
-      return fail(400, 'Mevcut PIN hatalı.')
-    }
+    if (!(await verifyPin(req.body?.current))) return fail(400, 'Mevcut PIN hatalı.')
     await clearRateLimit(key)
     if (m === 'POST') {
       const next = String(req.body?.next ?? '').trim()
@@ -995,7 +1036,7 @@ export async function route(req) {
     if (seg[0] === 'reviews' && m === 'POST' && seg.length === 1) return await createReview(req)
     if (seg[0] === 'reviews' && seg[2] === 'helpful' && m === 'POST') return await markHelpful(req, seg[1])
     if (seg[0] === 'messages' && m === 'POST' && seg.length === 1) return await createMessage(req)
-    if (seg[0] === 'images' && m === 'GET' && seg[1]) return await getImage(seg[1])
+    if (seg[0] === 'images' && (m === 'GET' || m === 'HEAD') && seg[1]) return await getImage(seg[1])
 
     if (seg[0] === 'admin') {
       // Durum değiştiren her admin isteği özel başlık taşımalı: başka bir

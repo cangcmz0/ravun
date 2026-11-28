@@ -51,8 +51,18 @@ yorumlar bir kez yüklenir.
   ve öncelik kazanır. PIN değişince diğer cihazlardaki oturumlar kapanır.
   **Panel PIN'ini unutursanız:** Neon → SQL Editor:
   `DELETE FROM settings WHERE key = 'admin_auth';` → ortam değişkenindeki PIN yeniden geçerli olur.
-- Oturum: imzalı, `HttpOnly` + `SameSite=Strict` çerez (8 saat).
-- Hatalı PIN: IP başına 5 deneme, sonra 15 dakika kilit (sunucuda tutulur).
+- Oturum: imzalı, `HttpOnly` + `SameSite=Strict` çerez (8 saat). İmza anahtarı `SESSION_SECRET`
+  ya da ilk kullanımda üretilip veritabanında saklanan rastgele değerdir (PIN'den türetilmez;
+  bu değişiklikle eski oturumlar bir kez kapanır).
+- Hatalı PIN: IP başına 5 deneme, sonra 15 dakika kilit; ayrıca tüm girişler için 15 dakikada
+  100 hatalı deneme sınırı (farklı IP'lerden toplu denemeye karşı). Denemeler önceden sayıldığı
+  için aynı anda gönderilen istekler sınırı aşamaz.
+- İstemci IP'si yalnızca güvenilen vekilden okunur (Vercel, aynı makinedeki nginx/Caddy ya da
+  `TRUST_PROXY=1`); sahte `X-Forwarded-For` başlığıyla sınırlar atlatılamaz.
+- Bot önlemi: iletişim, yorum ve sepet formlarında görünmez tuzak alan ve "2 saniyeden hızlı
+  gönderim" kontrolü. Sipariş için ad ve telefon, mesaj için geçerli e-posta sunucuda da zorunlu.
+- Yüklenen görseller içeriklerinden doğrulanır (JPEG/PNG/GIF/WebP imzası); görseller başka
+  sitelere gömülemez (`Cross-Origin-Resource-Policy`). Silinen yorumun fotoğrafları da silinir.
 - Sipariş/yorum/mesaj gönderimi IP başına sınırlı (spam koruması).
 - Sipariş fiyatları sunucuda güncel katalogdan hesaplanır; tarayıcıda
   değiştirilen fiyat siparişe yansımaz.

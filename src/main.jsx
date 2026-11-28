@@ -383,10 +383,23 @@ function catalogFromPayload(data) {
     settings: normalizeSiteSettings(data?.settings || {})
   };
 }
+// Bot önlemi: herkese açık formlar sayfanın ne kadar süredir açık olduğunu (_t)
+// ve görünmez tuzak alanın (website) değerini de gönderir. Gerçek kişiler tuzak
+// alanı göremez; sunucu dolu tuzağı ya da 2 saniyeden kısa sürede gönderimi reddeder.
+const PAGE_OPENED_AT = Date.now();
+let honeypotValue = '';
+function HoneyPot(){
+  return (
+    <div aria-hidden="true" style={{position:'absolute',left:'-10000px',width:1,height:1,overflow:'hidden'}}>
+      <label>Web siteniz<input type="text" name="website" tabIndex={-1} autoComplete="off" onChange={e=>{honeypotValue=e.target.value;}}/></label>
+    </div>
+  );
+}
 async function apiPost(path, body) {
   let res;
+  const guarded = /^\/(messages|reviews|orders)$/.test(path) ? {...body, _t:Date.now()-PAGE_OPENED_AT, website:honeypotValue} : body;
   try {
-    res = await fetch(`/api${path}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    res = await fetch(`/api${path}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(guarded)});
   } catch {
     throw new Error('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
   }
@@ -1198,6 +1211,7 @@ function ReviewSection({productId, allReviews, setAllReviews}){
         <div className="writeReviewArea">
           {sent?<div className="reviewSentMsg"><ICheck/> Teşekkürler! Yorumunuz alındı, onaylandıktan sonra yayınlanacak.</div>:(
             <>
+              <HoneyPot/>
               <div className="writeReviewField"><label>Puanınız</label><StarRating rating={form.rating} size="md" interactive onSet={n=>setForm(f=>({...f,rating:n}))}/></div>
               <div className="writeReviewField"><label>Adınız</label><input className="reviewInput" placeholder="Ad Soyad" value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))}/></div>
               <div className="writeReviewField"><label>Yorumunuz</label><textarea className="reviewTextarea" placeholder="Ürün hakkındaki deneyiminizi paylaşın…" rows={4} value={form.text} onChange={e=>setForm(f=>({...f,text:e.target.value}))}/></div>
@@ -2004,6 +2018,7 @@ function Contact({settings}){
           </div>
         ) : (
           <div className="contactForm">
+            <HoneyPot/>
             <label>İSİM *<input placeholder="Ad Soyad" value={form.isim} onChange={set('isim')} autoComplete="name"/></label>
             <label>E-POSTA *<input placeholder="merhaba@example.com" type="email" value={form.eposta} onChange={set('eposta')} autoComplete="email"/></label>
             <label>TELEFON<input placeholder="+90 ..." value={form.telefon} onChange={set('telefon')} autoComplete="tel"/></label>
@@ -2127,6 +2142,7 @@ function CartDrawer({open, cart, setOpen, inc, dec, remove, createOrder, clearCa
         ) : step==='info' ? (
           <>
             <div className="cxBody">
+              <HoneyPot/>
               <p className="cxIntro">Siparişinizi kaydedip size dönüş yapabilmemiz için iletişim bilgileriniz yeterli. Ödeme ve teslim detaylarını birlikte netleştiriyoruz.</p>
               <label className={`cxField ${touched&&!nameOk?'cxInvalid':''}`}>
                 <span>Ad Soyad *</span>
