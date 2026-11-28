@@ -14,11 +14,8 @@ import { errorMessage, fetchOrders, fetchProducts, fetchSettings } from '@/lib/a
 import { cn } from '@/lib/utils'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { ConfigDrawer } from '@/components/config-drawer'
 import { Header } from '@/components/layout/header'
 import { Main } from '@/components/layout/main'
-import { ProfileDropdown } from '@/components/profile-dropdown'
-import { ThemeSwitch } from '@/components/theme-switch'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 
@@ -208,13 +205,7 @@ export function Reports() {
 
   return (
     <>
-      <Header>
-        <div className='ms-auto flex items-center gap-2'>
-          <ThemeSwitch />
-          <ConfigDrawer />
-          <ProfileDropdown />
-        </div>
-      </Header>
+      <Header />
       <Main>
         <div className='mb-4 flex flex-wrap items-end justify-between gap-3'>
           <div>

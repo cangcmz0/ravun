@@ -1,0 +1,50 @@
+# Her gönderimde ve pull request'te: tip kontrolü, derleme ve testler.
+# Testler gerçek bir PostgreSQL ile (geçici, yalnızca bu çalıştırma için) koşar.
+name: Kontrol
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: ravun
+          POSTGRES_PASSWORD: ravun
+          POSTGRES_DB: ravun_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U ravun -d ravun_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://ravun:ravun@localhost:5432/ravun_test
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Tip kontrolü (panel)
+        run: npm run typecheck
+      - name: Derleme
+        run: npm run build
+      - name: Testler
+        run: npm test
+      - name: Bağımlılık güvenlik taraması
+        run: npm audit --omit=dev --audit-level=high

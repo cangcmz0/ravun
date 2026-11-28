@@ -6497,6 +6497,8 @@ html body .reviewBigBlock .starNum{ display:none; }
     top:96px;
     align-self:start;
   }
+  html body .productDetailPage .pdThumbStrip{ gap:10px; }
+  html body .productDetailPage .pdThumb{ width:76px !important; height:76px !important; }
 }
 
 /* ── Sayfa düzeltmeleri (v108) ── */
@@ -7110,7 +7112,15 @@ html body .cookieNote{position:fixed;left:16px;right:16px;bottom:16px;z-index:14
 html body .cookieNote p{margin:0;font:400 13px/1.5 var(--sans);flex:1}
 html body .cookieNote .linkBtn{color:#7FD3B6}
 html body .cookieOk{flex:none;border:0;border-radius:999px;padding:10px 16px;background:#F1E8DA;color:#2B1D10;font:800 13px/1 var(--sans);cursor:pointer}
-@media (max-width:900px){html body .cookieNote{bottom:calc(92px + env(safe-area-inset-bottom,0px))}}
+html body .cookieShort{display:none}
+@media (max-width:900px){
+  html body .cookieNote{bottom:calc(88px + env(safe-area-inset-bottom,0px));left:12px;right:12px;gap:10px;padding:8px 8px 8px 16px;border-radius:999px}
+  html body .cookieNote p{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  html body .cookieNote p{font-size:12px;line-height:1.35}
+  html body .cookieLong{display:none}
+  html body .cookieShort{display:inline}
+  html body .cookieOk{padding:8px 14px;font-size:12px}
+}
 
 /* ── YORUM FOTOĞRAFLARI ── */
 html body .reviewFilter{display:flex;gap:8px;margin:0 0 14px}
@@ -7167,3 +7177,33 @@ html body .waFloat svg{width:22px;height:22px}
 html body .waFloat:hover{transform:translateY(-2px);box-shadow:0 20px 40px -14px rgba(20,40,30,.7)}
 @media (min-width:901px){html body .waFloat{display:inline-flex}}
 @media (min-width:901px){html body .cookieNote ~ .waFloat{bottom:96px}}
+
+/* ══ Ana sayfa: müşteri yorumları ══ */
+html body .homeReviews{max-width:1360px;margin:0 auto;padding-left:clamp(16px,4vw,48px);padding-right:clamp(16px,4vw,48px)}
+html body .hrHead{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;flex-wrap:wrap;margin-bottom:clamp(24px,4vw,44px);padding-bottom:24px;border-bottom:1px solid var(--rule-soft)}
+html body .hrScore{display:flex;align-items:center;gap:14px}
+html body .hrScore strong{font:500 clamp(44px,6vw,64px)/1 var(--serif);color:var(--walnut)}
+html body .hrScore div{display:flex;flex-direction:column;gap:6px}
+html body .hrScore span{font:500 13px/1 var(--sans);color:var(--text-muted)}
+html body .hrScore .hrStars{font-size:16px;color:var(--honey)}
+html body .hrGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;align-items:start}
+html body .hrCard{margin:0;display:flex;flex-direction:column;gap:16px;background:var(--bg-card);border:1px solid var(--border);border-radius:22px;padding:24px;box-shadow:0 10px 30px -22px rgba(43,33,21,.35)}
+html body .hrStars{color:var(--honey);letter-spacing:2px;font-size:15px}
+html body .hrStars i{color:var(--border);font-style:normal}
+html body .hrCard blockquote{margin:0;font:400 19px/1.45 var(--serif);color:var(--text-main)}
+html body .hrPhotos{display:flex;gap:8px}
+html body .hrPhotos img{width:64px;height:64px;object-fit:cover;border-radius:12px;border:1px solid var(--border)}
+html body .hrCard figcaption{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding-top:14px;border-top:1px solid var(--rule-soft)}
+html body .hrAvatar{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:var(--emerald);color:#F1E8DA;font:700 14px/1 var(--sans);flex:none}
+html body .hrWho{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1}
+html body .hrWho b{font:600 14px/1.2 var(--sans);color:var(--text-main)}
+html body .hrWho small{font:400 12px/1 var(--sans);color:var(--text-muted)}
+html body .hrProduct{border:1px solid var(--border);background:transparent;border-radius:999px;padding:7px 12px;font:600 12px/1 var(--sans);color:var(--walnut-mid);cursor:pointer;white-space:nowrap}
+html body .hrProduct:hover{background:var(--walnut);color:#F1E8DA;border-color:var(--walnut)}
+@media (max-width:1000px){html body .hrGrid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){
+  html body .hrGrid{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:12px;padding:0 0 8px;scrollbar-width:none}
+  html body .hrGrid::-webkit-scrollbar{display:none}
+  html body .hrCard{flex:0 0 84%;scroll-snap-align:start;padding:20px}
+  html body .hrCard blockquote{font-size:17px}
+}

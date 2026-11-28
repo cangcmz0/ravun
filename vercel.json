@@ -4,7 +4,7 @@
   ],
   "functions": {
     "api/index.js": {
-      "includeFiles": "{src/data/products.json,server/**}",
+      "includeFiles": "{src/data/products.json,server/**,dist/index.html}",
       "maxDuration": 15
     }
   },
@@ -16,6 +16,10 @@
     {
       "source": "/(google[a-z0-9]+\\.html)",
       "destination": "/api/index?__path=gverify/$1"
+    },
+    {
+      "source": "/urun/:id",
+      "destination": "/api/index?__path=page/urun/:id"
     },
     {
       "source": "/api/(.*)",
@@ -40,7 +44,7 @@
         },
         {
           "key": "X-XSS-Protection",
-          "value": "1; mode=block"
+          "value": "0"
         },
         {
           "key": "Referrer-Policy",

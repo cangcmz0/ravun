@@ -106,11 +106,27 @@ export async function clearPanelPin() {
   await (await db()).query("DELETE FROM settings WHERE key = 'admin_auth'")
 }
 
+// Oturum imza anahtarı: SESSION_SECRET tanımlıysa o; değilse ilk kullanımda üretilip
+// veritabanında saklanan 256 bitlik rastgele değer. (Önceden PIN'den türetiliyordu:
+// ele geçirilen tek bir oturum çereziyle 6 haneli PIN çevrimdışı denenerek bulunabilirdi.)
+// Panelden PIN değiştirilince sessionKey de değişir ve eski oturumlar geçersizleşir.
+let cachedBase = null
+async function baseSecret() {
+  if (process.env.SESSION_SECRET) return process.env.SESSION_SECRET
+  if (cachedBase) return cachedBase
+  const p = await db()
+  await p.query(
+    "INSERT INTO settings (key, data) VALUES ('admin_session', $1) ON CONFLICT (key) DO NOTHING",
+    [{ key: crypto.randomBytes(32).toString('hex') }],
+  )
+  const { rows } = await p.query("SELECT data FROM settings WHERE key = 'admin_session'")
+  cachedBase = rows[0].data.key
+  return cachedBase
+}
+
 async function secret() {
-  // SESSION_SECRET tanımlıysa o kullanılır; değilse PIN hash'inden türetilir.
-  // Panelden PIN değiştirilince sessionKey de değişir ve eski oturumlar geçersizleşir.
   const auth = await loadAdminAuth()
-  const base = process.env.SESSION_SECRET || sha256Hex(`ravun-session:${envPinHash()}`)
+  const base = await baseSecret()
   return auth.sessionKey ? `${base}:${auth.sessionKey}` : base
 }
 
@@ -162,26 +178,34 @@ export async function isAuthed(req) {
 }
 
 // ── İSTEK SINIRLAMA (veritabanı üzerinden; sunucusuz ortamda da çalışır) ──
-// Pencere içinde `limit` aşıldıysa { ok:false, retryAfter } döner.
+// Sayaç tek bir atomik sorguyla artırılır: aynı anda gelen çok sayıda istek
+// sınırı aşamaz. Pencere içinde `limit` aşıldıysa { ok:false, retryAfter } döner.
+// consume:false yalnızca bakar, saymaz.
 export async function rateLimit(key, limit, windowMs, { consume = true } = {}) {
   const p = await db()
-  const now = new Date()
-  const { rows } = await p.query('SELECT count, reset_at FROM rate_limits WHERE key = $1', [key])
-  const row = rows[0]
-  const active = row && new Date(row.reset_at) > now
-  const count = active ? row.count : 0
-  if (count >= limit) {
-    return { ok: false, retryAfter: Math.ceil((new Date(row.reset_at) - now) / 1000) }
+  if (Math.random() < 0.02) {
+    // Süresi çoktan dolmuş kayıtlar ara sıra temizlenir (tablo şişmesin).
+    p.query("DELETE FROM rate_limits WHERE reset_at < now() - interval '1 day'").catch(() => {})
   }
+  let row
   if (consume) {
-    const reset = active ? row.reset_at : new Date(now.getTime() + windowMs)
-    await p.query(
-      `INSERT INTO rate_limits (key, count, reset_at) VALUES ($1, $2, $3)
-       ON CONFLICT (key) DO UPDATE SET count = $2, reset_at = $3`,
-      [key, count + 1, reset],
+    const { rows } = await p.query(
+      `INSERT INTO rate_limits (key, count, reset_at) VALUES ($1, 1, now() + $2 * interval '1 millisecond')
+       ON CONFLICT (key) DO UPDATE SET
+         count = CASE WHEN rate_limits.reset_at <= now() THEN 1 ELSE rate_limits.count + 1 END,
+         reset_at = CASE WHEN rate_limits.reset_at <= now() THEN now() + $2 * interval '1 millisecond' ELSE rate_limits.reset_at END
+       RETURNING count, reset_at`,
+      [key, windowMs],
     )
+    row = rows[0]
+  } else {
+    const { rows } = await p.query('SELECT count, reset_at FROM rate_limits WHERE key = $1 AND reset_at > now()', [key])
+    row = rows[0] ? { ...rows[0], count: rows[0].count + 1 } : { count: 1, reset_at: null }
   }
-  return { ok: true, remaining: limit - count - (consume ? 1 : 0) }
+  const retryAfter = row.reset_at ? Math.max(1, Math.ceil((new Date(row.reset_at) - Date.now()) / 1000)) : 0
+  if (row.count > limit) return { ok: false, retryAfter }
+  // consume:false'ta row.count "bir sonraki deneme" sayısıdır
+  return { ok: true, remaining: consume ? limit - row.count : limit - (row.count - 1), retryAfter }
 }
 
 export async function clearRateLimit(key) {

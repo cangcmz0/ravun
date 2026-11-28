@@ -36,9 +36,24 @@ function parseJson(text) {
   }
 }
 
+// İstemci IP'si istek sınırları için kullanılır. X-Forwarded-For başlığını herkes
+// yazabildiği için yalnızca güvenilen bir vekilden geliyorsa okunur:
+// • Vercel (başlığı kendisi yazar ve kullanıcının gönderdiğini ezer)
+// • TRUST_PROXY=1 tanımlıysa
+// • İstek aynı makinedeki / iç ağdaki bir vekilden (nginx, Caddy) geliyorsa
+function fromTrustedProxy(req) {
+  if (process.env.VERCEL || process.env.TRUST_PROXY === '1') return true
+  if (process.env.TRUST_PROXY === '0') return false
+  const remote = String(req.socket?.remoteAddress || '').replace(/^::ffff:/, '')
+  return remote === '::1' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(remote)
+}
+
 function clientIp(req) {
+  const direct = String(req.socket?.remoteAddress || '').replace(/^::ffff:/, '') || 'unknown'
+  if (!fromTrustedProxy(req)) return direct
+  const real = String(req.headers['x-real-ip'] || '').trim()
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim()
-  return fwd || req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown'
+  return (real || fwd || direct).slice(0, 64)
 }
 
 export async function handleNode(req, res) {
@@ -56,7 +71,7 @@ export async function handleNode(req, res) {
       body,
       headers: req.headers,
       ip: clientIp(req),
-      secure: req.headers['x-forwarded-proto'] === 'https' || Boolean(req.socket?.encrypted),
+      secure: Boolean(req.socket?.encrypted) || (fromTrustedProxy(req) && req.headers['x-forwarded-proto'] === 'https'),
     })
   } catch (err) {
     result = { status: err.status || 500, headers: {}, body: { error: err.status ? err.message : 'Sunucu hatası.' } }

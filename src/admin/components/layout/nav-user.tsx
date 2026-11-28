@@ -1,90 +1,29 @@
-import { ChevronsUpDown, LogOut, Settings, ExternalLink } from 'lucide-react'
-import { Link } from '@tanstack/react-router'
+import { ExternalLink, LogOut } from 'lucide-react'
 import useDialogState from '@/hooks/use-dialog-state'
-import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuGroup,
-  DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import {
-  SidebarMenu,
-  SidebarMenuButton,
-  SidebarMenuItem,
-  useSidebar,
-} from '@/components/ui/sidebar'
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 import { SignOutDialog } from '@/components/sign-out-dialog'
 
+// Kenar çubuğunun altı: siteyi aç ve çıkış (şablondaki profil menüsü yerine iki net düğme)
 export function NavUser() {
-  const { isMobile } = useSidebar()
   const [open, setOpen] = useDialogState()
-
   return (
     <>
       <SidebarMenu>
         <SidebarMenuItem>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <SidebarMenuButton
-                size='lg'
-                className='data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground'
-              >
-                <Avatar className='h-8 w-8 rounded-lg'>
-                  <AvatarFallback className='rounded-lg'>RA</AvatarFallback>
-                </Avatar>
-                <div className='grid flex-1 text-start text-sm leading-tight'>
-                  <span className='truncate font-semibold'>Ravun Atölye</span>
-                  <span className='truncate text-xs'>Yönetici</span>
-                </div>
-                <ChevronsUpDown className='ms-auto size-4' />
-              </SidebarMenuButton>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent
-              className='w-(--radix-dropdown-menu-trigger-width) min-w-56 rounded-lg'
-              side={isMobile ? 'bottom' : 'right'}
-              align='end'
-              sideOffset={4}
-            >
-              <DropdownMenuLabel className='p-0 font-normal'>
-                <div className='flex items-center gap-2 px-1 py-1.5 text-start text-sm'>
-                  <Avatar className='h-8 w-8 rounded-lg'>
-                    <AvatarFallback className='rounded-lg'>RA</AvatarFallback>
-                  </Avatar>
-                  <div className='grid flex-1 text-start text-sm leading-tight'>
-                    <span className='truncate font-semibold'>Ravun Atölye</span>
-                    <span className='truncate text-xs'>Yönetim paneli</span>
-                  </div>
-                </div>
-              </DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuItem asChild>
-                  <Link to='/settings'>
-                    <Settings />
-                    Site ayarları
-                  </Link>
-                </DropdownMenuItem>
-                <DropdownMenuItem asChild>
-                  <a href='/' target='_blank' rel='noopener noreferrer'>
-                    <ExternalLink />
-                    Siteyi görüntüle
-                  </a>
-                </DropdownMenuItem>
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem variant='destructive' onClick={() => setOpen(true)}>
-                <LogOut />
-                Çıkış yap
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <SidebarMenuButton asChild tooltip='Siteyi aç'>
+            <a href='/' target='_blank' rel='noopener noreferrer'>
+              <ExternalLink />
+              <span>Siteyi aç</span>
+            </a>
+          </SidebarMenuButton>
+        </SidebarMenuItem>
+        <SidebarMenuItem>
+          <SidebarMenuButton tooltip='Çıkış yap' onClick={() => setOpen(true)} className='text-sidebar-foreground/70'>
+            <LogOut />
+            <span>Çıkış yap</span>
+          </SidebarMenuButton>
         </SidebarMenuItem>
       </SidebarMenu>
-
       <SignOutDialog open={!!open} onOpenChange={setOpen} />
     </>
   )

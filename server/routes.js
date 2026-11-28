@@ -2,6 +2,11 @@
 // Çerçeveden bağımsız: { method, path, query, body, headers, ip, secure }
 // alır, { status, headers, body } döner. Vercel fonksiyonu, Vite geliştirme
 // sunucusu ve VPS'teki bağımsız Node sunucusu aynı fonksiyonu kullanır.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { productPageOptions, renderPage } from './seo-page.js'
+import { EMAIL_STATUSES, mailConfigured, orderStatusEmail, sendMail } from './mailer.js'
 import crypto from 'crypto'
 import { db, tx } from './db.js'
 import {
@@ -95,6 +100,24 @@ async function sitemap(req) {
   return { status: 200, headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }, body: Buffer.from(xml) }
 }
 
+// ── BOT ÖNLEMİ ──
+// Site formları görünmez bir tuzak alan (website) ve sayfanın açık kalma süresini (_t, ms)
+// gönderir. Tuzak doluysa ya da form 2 saniyeden kısa sürede gönderildiyse istek bir
+// bottan gelmiştir: kayıt yapılmaz. (_t göndermeyen eski önbellekli sayfalar etkilenmez.)
+export function looksLikeBot(body) {
+  if (typeof body?.website === 'string' && body.website.trim()) return true
+  const t = Number(body?._t)
+  return Number.isFinite(t) && t >= 0 && t < 2000
+}
+
+const EMAIL_RE = /^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/i
+
+// Üye olmadan sipariş veren müşterinin isteğe bağlı e-postası (durum bildirimleri için)
+function guestEmail(value) {
+  const e = String(value || '').trim().toLowerCase().slice(0, 120)
+  return EMAIL_RE.test(e) ? e : ''
+}
+
 function makeOrderNo() {
   const d = new Date()
   const ymd = `${String(d.getFullYear()).slice(-2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
@@ -119,6 +142,99 @@ async function googleVerify(name) {
   const file = (await loadSettings(p)).googleVerifyFile
   if (!file || file !== name) return fail(404, 'Bulunamadı')
   return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' }, body: Buffer.from(`google-site-verification: ${file}`) }
+}
+
+// ── MÜŞTERİYE DURUM E-POSTASI ──
+// Siparişte e-posta varsa ve panelde kapatılmadıysa gönderilir; sonuç
+// siparişin emailLog alanına yazılır (panelde sipariş geçmişinde görünür).
+// Hata asla yukarı taşınmaz: durum değişikliği her durumda kaydedilmiş olur.
+async function emailCustomerOnStatus(p, row, req) {
+  try {
+    const order = orderRow(row)
+    const to = guestEmail(order.customerEmail)
+    if (!to || !EMAIL_STATUSES.includes(order.status) || !mailConfigured()) return null
+    const cfg = await loadNotify(p)
+    if (cfg.emailCustomers === false) return null
+    const site = await loadSettings(p)
+    const mail = orderStatusEmail(order, order.status, { origin: siteOrigin(req), cargoCompany: cfg.cargoCompany, cargoTrackUrl: cfg.cargoTrackUrl })
+    let entry
+    try {
+      await sendMail({ to, ...mail, replyTo: guestEmail(site.sellerEmail) || undefined })
+      entry = { status: order.status, at: new Date().toISOString(), ok: true }
+    } catch (err) {
+      console.warn('[mail] durum e-postası gönderilemedi:', err.message)
+      entry = { status: order.status, at: new Date().toISOString(), ok: false, error: cleanText(err.message, 200) }
+    }
+    const { rows } = await p.query(
+      `UPDATE orders SET data = jsonb_set(data, '{emailLog}', COALESCE(data->'emailLog', '[]'::jsonb) || $2::jsonb) WHERE id = $1 RETURNING *`,
+      [row.id, JSON.stringify([entry])],
+    )
+    return rows[0] || null
+  } catch (err) {
+    console.warn('[mail] durum e-postası atlandı:', err.message)
+    return null
+  }
+}
+
+// ── ÜRÜN SAYFASI (paylaşım önizlemesi) ──
+// /urun/:id, sitenin index.html'i alınıp <head> kısmı veritabanındaki güncel
+// ürün bilgisiyle doldurularak sunulur. Gerçek ziyaretçi için sayfa aynıdır
+// (aynı JS/CSS yüklenir); WhatsApp/Instagram/Google ise ürünün kendi başlık,
+// açıklama ve fotoğrafını görür.
+let templateCache = { html: '', at: 0 }
+const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url))
+
+async function loadTemplate(req) {
+  if (templateCache.html && Date.now() - templateCache.at < 5 * 60 * 1000) return templateCache.html
+  let html = ''
+  for (const f of [path.resolve(SERVER_DIR, '../dist/index.html'), path.resolve(process.cwd(), 'dist/index.html')]) {
+    try { html = fs.readFileSync(f, 'utf8'); if (html) break } catch { /* sonraki aday */ }
+  }
+  if (!html) {
+    // Vercel'de dosya fonksiyona dahil edilmediyse sitenin kendi statik index.html'i okunur.
+    try {
+      const res = await fetch(`${siteOrigin(req)}/index.html`, { headers: { 'User-Agent': 'ravun-page-renderer' } })
+      if (res.ok) html = await res.text()
+    } catch { /* aşağıda hata */ }
+  }
+  if (!html || !html.includes('</head>')) throw Object.assign(new Error('Sayfa şablonu bulunamadı.'), { status: 500 })
+  templateCache = { html, at: Date.now() }
+  return html
+}
+
+async function productPage(req, rawId) {
+  const template = await loadTemplate(req)
+  const id = Math.round(Number(rawId))
+  let product = null
+  if (Number.isFinite(id) && id > 0) {
+    try {
+      const p = await db()
+      const { rows } = await p.query('SELECT data FROM products WHERE id = $1', [id])
+      product = rows[0]?.data || null
+    } catch (err) {
+      // Veritabanına ulaşılamazsa site yine açılsın (genel önizlemeyle).
+      console.error('[page] ürün okunamadı', err?.message)
+      return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: Buffer.from(template) }
+    }
+  }
+  const html = product && product.visible !== false
+    ? renderPage(template, productPageOptions({ ...product, id }, siteOrigin(req)))
+    : renderPage(template, {
+      title: 'Parça bulunamadı | Ravun',
+      description: 'Bu parça artık koleksiyonda değil. Benzerini sipariş etmek için Ravun Atölye ile iletişime geçin.',
+      url: `${siteOrigin(req)}/urun/${Number.isFinite(id) ? id : ''}`,
+      image: `${siteOrigin(req)}/og-image.jpg`,
+      noindex: true,
+    })
+  return {
+    status: product && product.visible !== false ? 200 : 404,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      // Kısa süre önbellekte kalır; panelde yapılan değişiklik en geç ~1 dk'da önizlemeye yansır.
+      'Cache-Control': 'public, max-age=0, s-maxage=60, stale-while-revalidate=300',
+    },
+    body: Buffer.from(html),
+  }
 }
 
 // ── HALKA AÇIK UÇLAR ──
@@ -147,6 +263,10 @@ async function createOrder(req) {
   const body = req.body || {}
   const items = Array.isArray(body.items) ? body.items.slice(0, 50) : []
   if (!items.length) return fail(400, 'Sepet boş.')
+  if (looksLikeBot(body)) return fail(400, 'Sipariş alınamadı. Sayfayı yenileyip tekrar deneyin.')
+  // Müşteriye dönülebilmesi için ad ve telefon sunucuda da zorunlu.
+  if (cleanText(body.customerName, 90).length < 2) return fail(400, 'Lütfen adınızı yazın.', { field: 'name' })
+  if (String(body.customerPhone || '').replace(/\D/g, '').length < 10) return fail(400, 'Geçerli bir telefon numarası yazın.', { field: 'phone' })
   // Ön bilgilendirme formu ve mesafeli satış sözleşmesi siparişten önce onaylanmalı.
   if (body.acceptedTerms !== true) return fail(400, 'Siparişi tamamlamak için ön bilgilendirme formunu ve mesafeli satış sözleşmesini onaylayın.')
   const result = await tx(async (client) => {
@@ -210,7 +330,7 @@ async function createOrder(req) {
       source: 'site',
       history: [{ status: 'pending', at: new Date().toISOString() }],
       legal: { acceptedAt: new Date().toISOString(), version: LEGAL_VERSION },
-      ...(cust ? { customerId: String(cust.id), customerEmail: cust.email } : {}),
+      ...(cust ? { customerId: String(cust.id), customerEmail: cust.email } : guestEmail(body.customerEmail) ? { customerEmail: guestEmail(body.customerEmail) } : {}),
     }
     let orderNo = makeOrderNo()
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -360,6 +480,7 @@ async function createReview(req) {
   const productId = Math.round(Number(req.body?.productId))
   const { name, text, rating } = sanitizeReviewInput(req.body)
   if (!Number.isFinite(productId) || !name || !text) return fail(400, 'Ad ve yorum zorunludur.')
+  if (looksLikeBot(req.body)) return json(201, { ok: true, pending: true }) // bot: kaydetmeden "tamam" de
   const rl = await rateLimit(`review:${req.ip}`, 5, 60 * 60 * 1000)
   if (!rl.ok) return fail(429, 'Çok fazla yorum gönderildi. Lütfen daha sonra tekrar deneyin.', { retryAfter: rl.retryAfter })
   const rawPhotos = Array.isArray(req.body?.photos) ? req.body.photos : []
@@ -401,6 +522,8 @@ async function markHelpful(req, id) {
 async function createMessage(req) {
   const msg = sanitizeContactInput(req.body)
   if (!msg.isim || !msg.eposta) return fail(400, 'İsim ve e-posta zorunludur.')
+  if (!EMAIL_RE.test(msg.eposta)) return fail(400, 'E-posta adresini kontrol edin.')
+  if (looksLikeBot(req.body)) return json(201, { ok: true }) // bot: kaydetmeden "tamam" de
   const rl = await rateLimit(`message:${req.ip}`, 5, 60 * 60 * 1000)
   if (!rl.ok) return fail(429, 'Çok fazla mesaj gönderildi. Lütfen daha sonra tekrar deneyin.', { retryAfter: rl.retryAfter })
   const p = await db()
@@ -420,6 +543,10 @@ async function getImage(id) {
       'Content-Type': rows[0].mime,
       'Cache-Control': 'public, max-age=31536000, immutable',
       'X-Content-Type-Options': 'nosniff',
+      // Başka sitelerin fotoğrafları kendi sayfalarına gömmesini engeller
+      // (WhatsApp/Google gibi önizleme botları doğrudan indirdiği için etkilenmez).
+      'Cross-Origin-Resource-Policy': 'same-site',
+      'Content-Security-Policy': "default-src 'none'; sandbox",
     },
     body: rows[0].data,
   }
@@ -430,32 +557,48 @@ const IMAGE_TYPES = { 'image/webp': 'webp', 'image/jpeg': 'jpg', 'image/png': 'p
 const MAX_IMAGE_BYTES = 3 * 1024 * 1024
 const REVIEW_IMAGE_BYTES = 900 * 1024 // müşteri fotoğrafları tarayıcıda küçültülüp gelir
 
+export function imageMatchesType(buf, mime) {
+  if (!buf || buf.length < 12) return false
+  const ascii = (a, b) => buf.subarray(a, b).toString('latin1')
+  if (mime === 'image/jpeg') return buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff
+  if (mime === 'image/png') return buf.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+  if (mime === 'image/gif') return ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a'
+  if (mime === 'image/webp') return ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP'
+  return false
+}
+
 async function saveImage(client, dataUrl, maxBytes = MAX_IMAGE_BYTES) {
   const m = /^data:(image\/(?:webp|jpeg|png|gif));base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''))
   if (!m) { const e = new Error('Desteklenmeyen görsel biçimi (WebP, JPEG, PNG, GIF).'); e.status = 400; throw e }
   const buf = Buffer.from(m[2], 'base64')
+  // Dosyanın gerçekten beyan edilen türde bir görsel olduğu içeriğinden kontrol edilir.
+  if (!imageMatchesType(buf, m[1])) { const e = new Error('Dosya geçerli bir görsel değil.'); e.status = 400; throw e }
   if (!buf.length || buf.length > maxBytes) { const e = new Error(`Görsel çok büyük (en fazla ${Math.round(maxBytes / 1024 / 1024 * 10) / 10} MB).`); e.status = 413; throw e }
   const id = `${crypto.randomBytes(12).toString('hex')}.${IMAGE_TYPES[m[1]]}`
   await client.query('INSERT INTO images (id, mime, data) VALUES ($1, $2, $3)', [id, m[1], buf])
   return `/api/images/${id}`
 }
 
+// Hatalı PIN: IP başına 5 deneme / 15 dk. Ayrıca farklı IP'lerden toplu denemeye
+// karşı tüm girişler için genel bir sınır vardır (100 hatalı deneme / 15 dk).
+const LOGIN_GLOBAL_MAX = 100
+
 async function login(req) {
   if (!(await adminConfigured())) return fail(503, 'Sunucuda ADMIN_PIN tanımlı değil. Kurulum adımlarına bakın.')
   const key = `login:${req.ip}`
-  const check = await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS, { consume: false })
-  if (!check.ok) return fail(429, 'Çok fazla hatalı deneme. Bir süre bekleyin.', { retryAfter: check.retryAfter })
+  const locked = (retryAfter) => fail(429, 'Çok fazla hatalı deneme. Bir süre bekleyin.', { retryAfter: retryAfter || LOGIN_LOCK_MS / 1000 })
+  // Deneme önce sayılır (aynı anda gönderilen istekler sınırı aşamasın), başarılı girişte sıfırlanır.
+  const attempt = await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS)
+  if (!attempt.ok) return locked(attempt.retryAfter)
+  const global = await rateLimit('login:all', LOGIN_GLOBAL_MAX, LOGIN_LOCK_MS, { consume: false })
+  if (!global.ok) return locked(global.retryAfter)
   if (await verifyPin(req.body?.pin)) {
     await clearRateLimit(key)
     return json(200, { ok: true }, { 'Set-Cookie': await createSessionCookie(req.secure), ...NO_STORE })
   }
-  const after = await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS)
-  const remaining = after.ok ? after.remaining : 0
-  if (remaining <= 0) {
-    const locked = await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS, { consume: false })
-    return fail(429, 'Çok fazla hatalı deneme. Bir süre bekleyin.', { retryAfter: locked.retryAfter || LOGIN_LOCK_MS / 1000 })
-  }
-  return fail(401, 'Hatalı PIN.', { remaining })
+  await rateLimit('login:all', LOGIN_GLOBAL_MAX, LOGIN_LOCK_MS)
+  if (attempt.remaining <= 0) return locked(attempt.retryAfter)
+  return fail(401, 'Hatalı PIN.', { remaining: attempt.remaining })
 }
 
 async function adminRoute(req, seg) {
@@ -545,6 +688,8 @@ async function adminRoute(req, seg) {
       const patch = {}
       if (b.cargoCode !== undefined) patch.cargoCode = cleanText(b.cargoCode, 80)
       if (b.note !== undefined) patch.note = cleanText(b.note, 500)
+      const before = await p.query('SELECT status FROM orders WHERE id = $1', [oid])
+      const prevStatus = before.rows[0]?.status
       // Durum değiştiyse müşterinin takip sayfasında görünen geçmişe eklenir.
       const { rows } = await p.query(
         `UPDATE orders SET
@@ -558,7 +703,9 @@ async function adminRoute(req, seg) {
         [oid, status ?? null, patch],
       )
       if (!rows[0]) return fail(404, 'Sipariş bulunamadı.')
-      return json(200, { order: orderRow(rows[0]) }, NO_STORE)
+      let row = rows[0]
+      if (status && status !== prevStatus) row = (await emailCustomerOnStatus(p, row, req)) || row
+      return json(200, { order: orderRow(row) }, NO_STORE)
     }
     if (m === 'DELETE') {
       await p.query('DELETE FROM orders WHERE id = $1', [oid])
@@ -591,7 +738,12 @@ async function adminRoute(req, seg) {
       return json(200, { review: reviewRow(rows[0]) }, NO_STORE)
     }
     if (m === 'DELETE') {
-      await p.query('DELETE FROM reviews WHERE id = $1', [rid])
+      // Yorumun fotoğrafları da silinir (veritabanında sahipsiz görsel kalmasın).
+      const { rows } = await p.query('DELETE FROM reviews WHERE id = $1 RETURNING photos', [rid])
+      const ids = (Array.isArray(rows[0]?.photos) ? rows[0].photos : [])
+        .map((u) => String(u).replace(/^\/api\/images\//, ''))
+        .filter((x) => /^[a-f0-9]{24}\.(webp|jpg|png|gif)$/.test(x))
+      if (ids.length) await p.query('DELETE FROM images WHERE id = ANY($1::text[])', [ids])
       return json(200, { ok: true }, NO_STORE)
     }
   }
@@ -625,6 +777,18 @@ async function adminRoute(req, seg) {
       const chats = await detectChats(cfg, typeof req.body?.token === 'string' ? req.body.token : '')
       return json(200, { chats }, NO_STORE)
     }
+    if (m === 'POST' && id === 'test-mail') {
+      const to = guestEmail(req.body?.to)
+      if (!to) return fail(400, 'Geçerli bir e-posta adresi yazın.')
+      const site = await loadSettings(p)
+      const sample = orderStatusEmail(
+        { orderNo: 'RVN-ORNEK-001', customerName: 'Ravun', items: [{ qty: 1, title: 'Örnek ürün' }], total: 0, cargoCode: '' },
+        'approved',
+        { origin: siteOrigin(req) },
+      )
+      await sendMail({ to, subject: `Deneme: ${sample.subject}`, text: sample.text, html: sample.html, replyTo: guestEmail(site.sellerEmail) || undefined })
+      return json(200, { ok: true }, NO_STORE)
+    }
     if (m === 'POST' && id === 'test') {
       await sendTelegram(cfg, '✅ <b>Ravun bildirimleri çalışıyor.</b>\nYeni sipariş, yorum ve mesajlar buraya gelecek.')
       return json(200, { ok: true }, NO_STORE)
@@ -636,12 +800,9 @@ async function adminRoute(req, seg) {
     if (m === 'GET') return json(200, { pin: await pinInfo() }, NO_STORE)
     // Mevcut PIN her değişiklikte yeniden sorulur; yanlış denemeler girişle aynı şekilde sınırlanır.
     const key = `pin:${req.ip}`
-    const check = await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS, { consume: false })
+    const check = await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS)
     if (!check.ok) return fail(429, 'Çok fazla hatalı deneme. Bir süre bekleyin.', { retryAfter: check.retryAfter })
-    if (!(await verifyPin(req.body?.current))) {
-      await rateLimit(key, LOGIN_MAX_FAILS, LOGIN_LOCK_MS)
-      return fail(400, 'Mevcut PIN hatalı.')
-    }
+    if (!(await verifyPin(req.body?.current))) return fail(400, 'Mevcut PIN hatalı.')
     await clearRateLimit(key)
     if (m === 'POST') {
       const next = String(req.body?.next ?? '').trim()
@@ -864,6 +1025,7 @@ export async function route(req) {
     if (seg[0] === 'catalog' && m === 'GET') return await getCatalog()
     if (seg[0] === 'sitemap' && (m === 'GET' || m === 'HEAD')) return await sitemap(req)
     if (seg[0] === 'gverify' && seg[1] && (m === 'GET' || m === 'HEAD')) return await googleVerify(seg[1])
+    if (seg[0] === 'page' && seg[1] === 'urun' && seg[2] && (m === 'GET' || m === 'HEAD')) return await productPage(req, seg[2])
     if (seg[0] === 'orders' && m === 'POST' && seg.length === 1) return await createOrder(req)
     if (seg[0] === 'orders' && seg[1] === 'track' && m === 'POST') return await trackOrder(req)
     if (seg[0] === 'auth' || seg[0] === 'me') {
@@ -874,7 +1036,7 @@ export async function route(req) {
     if (seg[0] === 'reviews' && m === 'POST' && seg.length === 1) return await createReview(req)
     if (seg[0] === 'reviews' && seg[2] === 'helpful' && m === 'POST') return await markHelpful(req, seg[1])
     if (seg[0] === 'messages' && m === 'POST' && seg.length === 1) return await createMessage(req)
-    if (seg[0] === 'images' && m === 'GET' && seg[1]) return await getImage(seg[1])
+    if (seg[0] === 'images' && (m === 'GET' || m === 'HEAD') && seg[1]) return await getImage(seg[1])
 
     if (seg[0] === 'admin') {
       // Durum değiştiren her admin isteği özel başlık taşımalı: başka bir

@@ -6,14 +6,11 @@ import { money } from '@/lib/ravun-data'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { ConfigDrawer } from '@/components/config-drawer'
 import { Header } from '@/components/layout/header'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Main } from '@/components/layout/main'
-import { ProfileDropdown } from '@/components/profile-dropdown'
 import { Switch } from '@/components/ui/switch'
-import { ThemeSwitch } from '@/components/theme-switch'
 
 const blank = (): Coupon => ({
   code: '', type: 'percent', value: 10, minTotal: 0, maxUses: 0, used: 0, expiresAt: '', active: true, note: '',
@@ -31,6 +28,13 @@ export function Coupons() {
   const [loadError, setLoadError] = useState('')
   const [dirty, setDirty] = useState(false)
   const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    if (!dirty) return
+    const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = '' }
+    window.addEventListener('beforeunload', warn)
+    return () => window.removeEventListener('beforeunload', warn)
+  }, [dirty])
 
   useEffect(() => {
     fetchCoupons().then(setList).catch((err) => setLoadError(errorMessage(err, 'Kuponlar yüklenemedi.')))
@@ -65,13 +69,7 @@ export function Coupons() {
 
   return (
     <>
-      <Header>
-        <div className='ms-auto flex items-center gap-2'>
-          <ThemeSwitch />
-          <ConfigDrawer />
-          <ProfileDropdown />
-        </div>
-      </Header>
+      <Header />
       <Main>
         <div className='mb-4 flex flex-wrap items-end justify-between gap-3'>
           <div>
@@ -84,7 +82,7 @@ export function Coupons() {
             <Button variant='outline' onClick={() => { setList((l) => [blank(), ...(l || [])]); setDirty(true) }} disabled={!list}>
               <Plus className='size-4' /> Yeni kupon
             </Button>
-            <Button onClick={save} disabled={!list || busy || !dirty}>
+            <Button onClick={save} disabled={!list || busy || !dirty} className='max-md:hidden'>
               {busy ? <Loader2 className='size-4 animate-spin' /> : <Save className='size-4' />} Kaydet
             </Button>
           </div>
@@ -179,7 +177,14 @@ export function Coupons() {
             })}
           </div>
         )}
-        {dirty && <p className='text-muted-foreground mt-4 text-sm'>Kaydedilmemiş değişiklikler var.</p>}
+        {dirty && (
+          <div className='bg-foreground text-background sticky bottom-[calc(84px+env(safe-area-inset-bottom))] z-30 mt-6 flex items-center gap-3 rounded-xl px-4 py-3 shadow-lg md:bottom-4'>
+            <span className='text-sm font-medium'>Kaydedilmemiş değişiklikler var</span>
+            <Button size='sm' className='ms-auto' onClick={save} disabled={busy}>
+              {busy ? <Loader2 className='size-4 animate-spin' /> : <Save className='size-4' />} Kaydet
+            </Button>
+          </div>
+        )}
       </Main>
     </>
   )

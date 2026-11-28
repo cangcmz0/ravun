@@ -85,6 +85,7 @@ const DEFAULT_SITE_SETTINGS = {
   showTrustFlow: false,
   showBrandExperience: false,
   showJournal: false,
+  showReviews: true,
   showCta: true
 };
 const steps = [
@@ -382,10 +383,23 @@ function catalogFromPayload(data) {
     settings: normalizeSiteSettings(data?.settings || {})
   };
 }
+// Bot önlemi: herkese açık formlar sayfanın ne kadar süredir açık olduğunu (_t)
+// ve görünmez tuzak alanın (website) değerini de gönderir. Gerçek kişiler tuzak
+// alanı göremez; sunucu dolu tuzağı ya da 2 saniyeden kısa sürede gönderimi reddeder.
+const PAGE_OPENED_AT = Date.now();
+let honeypotValue = '';
+function HoneyPot(){
+  return (
+    <div aria-hidden="true" style={{position:'absolute',left:'-10000px',width:1,height:1,overflow:'hidden'}}>
+      <label>Web siteniz<input type="text" name="website" tabIndex={-1} autoComplete="off" onChange={e=>{honeypotValue=e.target.value;}}/></label>
+    </div>
+  );
+}
 async function apiPost(path, body) {
   let res;
+  const guarded = /^\/(messages|reviews|orders)$/.test(path) ? {...body, _t:Date.now()-PAGE_OPENED_AT, website:honeypotValue} : body;
   try {
-    res = await fetch(`/api${path}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+    res = await fetch(`/api${path}`, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(guarded)});
   } catch {
     throw new Error('Sunucuya ulaşılamadı. İnternet bağlantınızı kontrol edin.');
   }
@@ -487,6 +501,7 @@ function normalizeSiteSettings(value) {
     showTrustFlow: staleVisualPreset ? DEFAULT_SITE_SETTINGS.showTrustFlow : (typeof incoming.showTrustFlow === 'boolean' ? incoming.showTrustFlow : DEFAULT_SITE_SETTINGS.showTrustFlow),
     showBrandExperience: staleVisualPreset ? DEFAULT_SITE_SETTINGS.showBrandExperience : (typeof incoming.showBrandExperience === 'boolean' ? incoming.showBrandExperience : DEFAULT_SITE_SETTINGS.showBrandExperience),
     showJournal: staleVisualPreset ? DEFAULT_SITE_SETTINGS.showJournal : (typeof incoming.showJournal === 'boolean' ? incoming.showJournal : DEFAULT_SITE_SETTINGS.showJournal),
+    showReviews: typeof incoming.showReviews === 'boolean' ? incoming.showReviews : DEFAULT_SITE_SETTINGS.showReviews,
     showCta: staleVisualPreset ? DEFAULT_SITE_SETTINGS.showCta : (typeof incoming.showCta === 'boolean' ? incoming.showCta : DEFAULT_SITE_SETTINGS.showCta),
     categorySettings: safeCats,
     categories: Array.isArray(incoming.categories) ? incoming.categories.map(x => cleanText(x, 40)).filter(Boolean).slice(0, 30) : [],
@@ -1196,6 +1211,7 @@ function ReviewSection({productId, allReviews, setAllReviews}){
         <div className="writeReviewArea">
           {sent?<div className="reviewSentMsg"><ICheck/> Teşekkürler! Yorumunuz alındı, onaylandıktan sonra yayınlanacak.</div>:(
             <>
+              <HoneyPot/>
               <div className="writeReviewField"><label>Puanınız</label><StarRating rating={form.rating} size="md" interactive onSet={n=>setForm(f=>({...f,rating:n}))}/></div>
               <div className="writeReviewField"><label>Adınız</label><input className="reviewInput" placeholder="Ad Soyad" value={form.name} onChange={e=>setForm(f=>({...f,name:e.target.value}))}/></div>
               <div className="writeReviewField"><label>Yorumunuz</label><textarea className="reviewTextarea" placeholder="Ürün hakkındaki deneyiminizi paylaşın…" rows={4} value={form.text} onChange={e=>setForm(f=>({...f,text:e.target.value}))}/></div>
@@ -2002,6 +2018,7 @@ function Contact({settings}){
           </div>
         ) : (
           <div className="contactForm">
+            <HoneyPot/>
             <label>İSİM *<input placeholder="Ad Soyad" value={form.isim} onChange={set('isim')} autoComplete="name"/></label>
             <label>E-POSTA *<input placeholder="merhaba@example.com" type="email" value={form.eposta} onChange={set('eposta')} autoComplete="email"/></label>
             <label>TELEFON<input placeholder="+90 ..." value={form.telefon} onChange={set('telefon')} autoComplete="tel"/></label>
@@ -2042,7 +2059,7 @@ function Contact({settings}){
    Sipariş kaydı oluşturulamazsa müşteri yine WhatsApp ile sipariş verebilir. */
 function CartDrawer({open, cart, setOpen, inc, dec, remove, createOrder, clearCart, go, account}){
   const [step,setStep]=useState('cart');
-  const [customer,setCustomer]=useState({name:'',phone:'',note:''});
+  const [customer,setCustomer]=useState({name:'',phone:'',email:'',note:''});
   // Giriş yapmış müşterinin adı ve (daha önce verdiği) telefonu hazır gelir.
   useEffect(()=>{
     if(open && account?.customer) setCustomer(c=>({...c, name:c.name||account.customer.name||'', phone:c.phone||account.customer.phone||''}));
@@ -2061,6 +2078,8 @@ function CartDrawer({open, cart, setOpen, inc, dec, remove, createOrder, clearCa
   const phoneDigits=customer.phone.replace(/\D/g,'');
   const nameOk=customer.name.trim().length>=2;
   const phoneOk=phoneDigits.length>=10;
+  const emailVal=customer.email.trim();
+  const emailOk=!emailVal||/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailVal);
   const waUrl=order=>`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(buildCartWhatsAppMessage({cart,total,itemCount,giftCount,customer,created:order,coupon}))}`;
   useEffect(()=>{
     if(!open)return;
@@ -2074,14 +2093,14 @@ function CartDrawer({open, cart, setOpen, inc, dec, remove, createOrder, clearCa
     // Sipariş tamamlandıysa çekmece kapanırken sepet temizlenir ve akış başa döner.
     if(created) clearCart?.();
     setCreated(null); setOrderError(''); setTouched(false); setStep('cart');
-    if(created){ setCustomer({name:'',phone:'',note:''}); setCoupon(null); }
+    if(created){ setCustomer({name:'',phone:'',email:'',note:''}); setCoupon(null); }
   },[open]);
   const submitOrder=async()=>{
     setTouched(true);
-    if(!nameOk||!phoneOk||!accepted||busy||cart.length===0)return;
+    if(!nameOk||!phoneOk||!emailOk||!accepted||busy||cart.length===0)return;
     setBusy(true); setOrderError('');
     try{
-      const order=await createOrder({customerName:customer.name.trim(),customerPhone:customer.phone.trim(),note:customer.note.trim(),acceptedTerms:true,couponCode:coupon?.code||''});
+      const order=await createOrder({customerName:customer.name.trim(),customerPhone:customer.phone.trim(),customerEmail:account?.customer?'':emailVal,note:customer.note.trim(),acceptedTerms:true,couponCode:coupon?.code||''});
       setCreated(order); setStep('done');
     }catch(err){
       if(err.field==='coupon') setCoupon(null);
@@ -2123,6 +2142,7 @@ function CartDrawer({open, cart, setOpen, inc, dec, remove, createOrder, clearCa
         ) : step==='info' ? (
           <>
             <div className="cxBody">
+              <HoneyPot/>
               <p className="cxIntro">Siparişinizi kaydedip size dönüş yapabilmemiz için iletişim bilgileriniz yeterli. Ödeme ve teslim detaylarını birlikte netleştiriyoruz.</p>
               <label className={`cxField ${touched&&!nameOk?'cxInvalid':''}`}>
                 <span>Ad Soyad *</span>
@@ -2134,6 +2154,13 @@ function CartDrawer({open, cart, setOpen, inc, dec, remove, createOrder, clearCa
                 <input value={customer.phone} onChange={e=>setCustomer(c=>({...c,phone:e.target.value}))} autoComplete="tel" inputMode="tel" placeholder="05xx xxx xx xx"/>
                 {touched&&!phoneOk&&<em>Geçerli bir telefon numarası yazın.</em>}
               </label>
+              {!account?.customer&&(
+                <label className={`cxField ${touched&&!emailOk?'cxInvalid':''}`}>
+                  <span>E-posta (isteğe bağlı)</span>
+                  <input type="email" value={customer.email} onChange={e=>setCustomer(c=>({...c,email:e.target.value}))} autoComplete="email" inputMode="email" placeholder="Sipariş durumunu e-postayla bildirelim"/>
+                  {touched&&!emailOk&&<em>E-posta adresini kontrol edin.</em>}
+                </label>
+              )}
               <div className="cxField">
                 <span>Not (isteğe bağlı)</span>
                 <div className="cxChips">
@@ -2388,7 +2415,7 @@ function CookieNotice({go}){
   const ok=()=>{try{localStorage.setItem('ravun:cookieOk','1');}catch{} setShow(false);};
   return (
     <div className="cookieNote" role="region" aria-label="Çerez bilgilendirmesi">
-      <p>Sitemiz yalnızca sepet, favoriler ve oturum için gerekli çerezleri kullanır; reklam veya izleme çerezi yoktur. <button type="button" className="linkBtn" onClick={()=>go('legal:cerez-politikasi')}>Çerez politikası</button></p>
+      <p><span className="cookieLong">Sitemiz yalnızca sepet, favoriler ve oturum için gerekli çerezleri kullanır; reklam veya izleme çerezi yoktur. </span><span className="cookieShort">Yalnızca gerekli çerezler, izleme yok. </span><button type="button" className="linkBtn" onClick={()=>go('legal:cerez-politikasi')}><span className="cookieLong">Çerez politikası</span><span className="cookieShort">Detay</span></button></p>
       <button type="button" className="cookieOk" onClick={ok}>Tamam</button>
     </div>
   );
@@ -2852,6 +2879,53 @@ function OrderTrustFlow({go}){
     </section>
   );
 }
+/* ── ANA SAYFA: MÜŞTERİ YORUMLARI ──
+   Onaylı yorumlardan en iyi puanlı ve en uzun olanlar seçilir; yorum yoksa bölüm hiç görünmez. */
+function HomeReviews({products, allReviews, goProduct}){
+  const items=useMemo(()=>{
+    const byId=new Map((products||[]).filter(p=>p.visible!==false).map(p=>[String(p.id),p]));
+    const all=[];
+    Object.entries(allReviews||{}).forEach(([pid,list])=>{
+      const product=byId.get(String(pid)); if(!product) return;
+      reviewList(allReviews,pid).forEach(r=>{ if(r.text && r.text.length>=20) all.push({...r,product}); });
+    });
+    return all.sort((a,b)=>(b.rating-a.rating)||((b.photos?.length?1:0)-(a.photos?.length?1:0))||(b.text.length-a.text.length)).slice(0,6);
+  },[products,allReviews]);
+  const stats=useMemo(()=>{
+    let n=0,sum=0;
+    Object.keys(allReviews||{}).forEach(pid=>reviewList(allReviews,pid).forEach(r=>{n++;sum+=r.rating;}));
+    return {n,avg:n?sum/n:0};
+  },[allReviews]);
+  if(!items.length) return null;
+  return (
+    <section className="homeReviews section" aria-labelledby="homeReviewsTitle">
+      <div className="hrHead reveal">
+        <div>
+          <p className="hpEyebrow">MÜŞTERİLERİMİZDEN</p>
+          <h2 id="homeReviewsTitle" className="hpTitle">Evlerine giden<br/><em>parçalar anlatıyor</em></h2>
+        </div>
+        <div className="hrScore" aria-label={`Ortalama ${stats.avg.toFixed(1)} puan, ${stats.n} değerlendirme`}>
+          <strong>{stats.avg.toFixed(1)}</strong>
+          <div><span className="hrStars" aria-hidden="true">{'★'.repeat(Math.round(stats.avg))}<i>{'★'.repeat(5-Math.round(stats.avg))}</i></span><span>{stats.n} değerlendirme</span></div>
+        </div>
+      </div>
+      <div className="hrGrid">
+        {items.map(r=>(
+          <figure key={`${r.product.id}-${r.id}`} className="hrCard reveal">
+            <div className="hrStars" aria-hidden="true">{'★'.repeat(r.rating)}<i>{'★'.repeat(5-r.rating)}</i></div>
+            <blockquote>“{r.text.length>260?r.text.slice(0,257).trimEnd()+'…':r.text}”</blockquote>
+            {r.photos?.length>0&&<div className="hrPhotos">{r.photos.slice(0,3).map(u=><img key={u} src={u} alt={`${r.name} fotoğrafı`} loading="lazy" decoding="async"/>)}</div>}
+            <figcaption>
+              <span className="hrAvatar" aria-hidden="true">{r.avatar}</span>
+              <span className="hrWho"><b>{r.name}</b><small>{r.date}</small></span>
+              <button type="button" className="hrProduct" onClick={()=>goProduct(r.product.id)}>{r.product.title} <b>↗</b></button>
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+  );
+}
 /* ── ANA SAYFA ── */
 /* Site Ayarları > Görünürlük anahtarlarının her biri burada bir bölümü açıp kapatır. */
 function Home({add, go, goProduct, products, allReviews, favorites, toggleFav, settings}){
@@ -2868,6 +2942,7 @@ function Home({add, go, goProduct, products, allReviews, favorites, toggleFav, s
     {settings?.showTrustFlow&&<OrderTrustFlow go={go}/>}
     {settings?.showBrandExperience&&<BrandExperience go={go}/>}
     {settings?.showJournal&&<AtelierJournal/>}
+    {settings?.showReviews!==false&&<HomeReviews products={products} allReviews={allReviews} goProduct={goProduct}/>}
     {settings?.showCta!==false&&<CTA go={go}/>}
   </>;
 }
@@ -3145,6 +3220,7 @@ function App(){
       items:cart.map(({id,baseId,qty,selectedSize,selectedColor,giftWrap,giftStyle,giftNote,giftRecipient,giftDelivery})=>({id,baseId:baseId??id,qty,selectedSize,selectedColor,giftWrap,giftStyle,giftNote,giftRecipient,giftDelivery})),
       customerName:customer.customerName||'',
       customerPhone:customer.customerPhone||'',
+      customerEmail:customer.customerEmail||'',
       note:customer.note||'',
       acceptedTerms:customer.acceptedTerms===true,
       couponCode:customer.couponCode||''

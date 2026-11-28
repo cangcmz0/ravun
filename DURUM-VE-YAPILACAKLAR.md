@@ -51,12 +51,51 @@ yorumlar bir kez yüklenir.
   ve öncelik kazanır. PIN değişince diğer cihazlardaki oturumlar kapanır.
   **Panel PIN'ini unutursanız:** Neon → SQL Editor:
   `DELETE FROM settings WHERE key = 'admin_auth';` → ortam değişkenindeki PIN yeniden geçerli olur.
-- Oturum: imzalı, `HttpOnly` + `SameSite=Strict` çerez (8 saat).
-- Hatalı PIN: IP başına 5 deneme, sonra 15 dakika kilit (sunucuda tutulur).
+- Oturum: imzalı, `HttpOnly` + `SameSite=Strict` çerez (8 saat). İmza anahtarı `SESSION_SECRET`
+  ya da ilk kullanımda üretilip veritabanında saklanan rastgele değerdir (PIN'den türetilmez;
+  bu değişiklikle eski oturumlar bir kez kapanır).
+- Hatalı PIN: IP başına 5 deneme, sonra 15 dakika kilit; ayrıca tüm girişler için 15 dakikada
+  100 hatalı deneme sınırı (farklı IP'lerden toplu denemeye karşı). Denemeler önceden sayıldığı
+  için aynı anda gönderilen istekler sınırı aşamaz.
+- İstemci IP'si yalnızca güvenilen vekilden okunur (Vercel, aynı makinedeki nginx/Caddy ya da
+  `TRUST_PROXY=1`); sahte `X-Forwarded-For` başlığıyla sınırlar atlatılamaz.
+- Bot önlemi: iletişim, yorum ve sepet formlarında görünmez tuzak alan ve "2 saniyeden hızlı
+  gönderim" kontrolü. Sipariş için ad ve telefon, mesaj için geçerli e-posta sunucuda da zorunlu.
+- Yüklenen görseller içeriklerinden doğrulanır (JPEG/PNG/GIF/WebP imzası); görseller başka
+  sitelere gömülemez (`Cross-Origin-Resource-Policy`). Silinen yorumun fotoğrafları da silinir.
 - Sipariş/yorum/mesaj gönderimi IP başına sınırlı (spam koruması).
 - Sipariş fiyatları sunucuda güncel katalogdan hesaplanır; tarayıcıda
   değiştirilen fiyat siparişe yansımaz.
 - Müşteri yorumları onaylanana kadar yayınlanmaz (Panel → Yorumlar).
+
+## Yönetim paneli (Kasım 2026 yenilemesi)
+- **Telefonda uygulama gibi:** altta sabit menü (Panel, Siparişler, Ürünler, Yorumlar, Daha fazla);
+  bekleyen sipariş / onay bekleyen yorum / okunmamış mesaj sayıları menüde rozet olarak görünür
+  (her dakika ve sekmeye dönünce yenilenir). Pencereler telefonda alttan tam ekran açılır,
+  kaydet düğmeleri hep görünür.
+- **Panel:** bu ay ciro (geçen aya göre değişim), aktif/kargodaki sipariş, puan; dokununca ilgili
+  listeyi açan "Yapılacaklar"; son siparişler; son 6 ay ciro grafiği; "Yeni ürün" ve "Kupon" kısayolları.
+- **Siparişler:** durum sekmeleri (Aktif, Beklemede, …, Tümü), ürün/telefon/isimle arama, her kartta
+  tek dokunuşla sıradaki adım (Onayla → Üretime al → Paketlemeye al → Kargoya ver → Teslim edildi).
+  "Kargoya ver" takip kodu ister. Her adımdan sonra "WhatsApp'ta bildir" kısayolu çıkar.
+  Detayda tıklanabilir durum adımları, hediye notu, geçmiş (müşteriye giden e-postalar dahil);
+  silme yalnızca detayda ve iptalden ayrı.
+- **Ürün formu:** tek sayfa — fotoğraflar en üstte, ad ve fiyat zorunlu (0 TL kaydedilmez),
+  hatalar alanın yanında, ayrıntılar katlanabilir bölümde, kaydedilmemiş değişiklikle kapatırken uyarı.
+- **Ürün listesi:** kategori sekmeleri, seyrek işlemler (sitede gör, kopyala, sil) "⋯" menüsünde,
+  toplu göster/gizle/sil şeridi.
+- **Yorumlar:** onay bekleyenler önce açılır, "Yayınla" ve "Hepsini yayınla".
+- **Site ayarları ve Kuponlar:** kaydedilmemiş değişiklik şeridi ve sayfadan çıkarken uyarı.
+- Şablondan kalan düzen çekmecesi, profil menüsü ve İngilizce metinler kaldırıldı.
+
+## Müşteriye otomatik e-posta
+- Sipariş durumu panelden değişince (onaylandı, üretimde, paketleniyor, kargoda, teslim edildi, iptal)
+  müşteriye e-posta gider. Google ile giriş yapanların hesap e-postası, misafirlerin sepette
+  yazdığı (isteğe bağlı) e-posta kullanılır.
+- Gönderim **Resend** ile: `RESEND_API_KEY` ve `MAIL_FROM` ortam değişkenleri (bkz. `.env.example`).
+  Tanımlı değilse hiçbir şey gönderilmez. Panel → Bildirimler → "Müşteriye e-posta": aç/kapa ve deneme gönderimi.
+- Gönderilemezse durum yine kaydedilir; sonuç sipariş geçmişinde görünür. Yanıtlanma adresi
+  Site ayarları → Yasal bilgiler'deki e-postadır.
 
 ## Sipariş yönetimi
 - **Telegram bildirimi:** Panel → Bildirimler. @BotFather ile bot oluşturup token'ı
@@ -245,11 +284,24 @@ Sürekli çalışması için `pm2` ya da systemd servisi kullanın.
 
 Veriyi Neon'dan VPS'e taşımak: `pg_dump "$NEON_URL" | psql "$VPS_URL"`.
 
+## Testler ve otomatik kontrol
+- `npm test`: birim testleri (girdi temizleme, kupon, PIN kuralları, bot tuzağı, görsel doğrulama,
+  paylaşım önizlemesi, e-posta şablonları) ve gerçek PostgreSQL ile uçtan uca API testleri
+  (sipariş, kupon, giriş/kilit, yönetici yetkisi, durum e-postası, takip gizliliği, yorum onayı,
+  istek sınırları, ürün sayfası, site haritası).
+- API testleri için `TEST_DATABASE_URL` gerekir ve veritabanı adı **`_test` ile bitmelidir**
+  (testler tabloları sıfırlar; canlı veritabanına yanlışlıkla bağlanamaz). Tanımlı değilse API testleri atlanır.
+- `npm run check`: tip kontrolü + derleme + testler.
+- GitHub Actions (`.github/workflows/ci.yml`): her gönderimde ve pull request'te tip kontrolü,
+  derleme, testler (geçici Postgres ile) ve bağımlılık güvenlik taraması çalışır. Kırmızı görünen
+  bir değişikliği `main`'e birleştirmeyin.
+
 ## Yerel geliştirme
 ```
 cp .env.example .env      # DATABASE_URL (yerel Postgres) ve ADMIN_PIN
 npm install
 npm run dev               # site + panel + API birlikte (Vite içinde)
+npm run check             # yayına almadan önce: tip kontrolü + derleme + testler
 ```
 
 ## Eski listeden kapananlar
@@ -267,11 +319,13 @@ npm run dev               # site + panel + API birlikte (Vite içinde)
 - ✅ Admin panelinde sürükle-bırak: ürün sırası (tutamaçtan sürükleyerek; fare,
   dokunmatik ve klavye) ve ürün fotoğrafları (dosyaları sürükleyip bırakarak yükleme,
   sürükleyerek sıralama, kapak yapma, kaldırma).
-- `scripts/prerender.mjs` SEO önizleme sayfalarını hâlâ `src/data/products.json`'dan
-  üretiyor. Panelden eklenen yeni ürünler normal çalışır ama paylaşım
-  önizlemesi (og:image vb.) genel site bilgisini gösterir.
-- Sipariş durumu değişince müşteriye mesaj otomatik gitmiyor; panelde hazır
-  WhatsApp mesajı tek tıkla gönderiliyor (WhatsApp Business API ücretli olduğu için).
+- ✅ Paylaşım önizlemesi: `/urun/:id` artık sunucuda, veritabanındaki güncel ürünle
+  üretiliyor (`server/seo-page.js`). Panelden eklenen/düzenlenen ürünler WhatsApp,
+  Instagram ve Google'da kendi başlık, açıklama, fotoğraf ve fiyatıyla görünür
+  (değişiklik en geç ~1 dakikada yansır). Silinen/gizlenen ürün linkleri 404 + `noindex` döner.
+  Sabit sayfalar (koleksiyon, hikaye, iletişim) yine derlemede `scripts/prerender.mjs` ile üretilir.
+- Sipariş durumu değişince müşteriye otomatik **e-posta** gidiyor (Resend kurulunca).
+  WhatsApp mesajı otomatik değil; panelde tek tıkla gönderiliyor (WhatsApp Business API ücretli olduğu için).
 - Online ödeme yok; ödeme WhatsApp üzerinden konuşuluyor.
 - Telefonla (SMS kodu) giriş yok; SMS firması hesabı açılınca otomatik sipariş
   mesajlarıyla birlikte eklenecek.
