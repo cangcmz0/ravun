@@ -159,6 +159,9 @@ export type NotifySettings = {
   paymentInfo: string
   cargoCompany: string
   cargoTrackUrl: string
+  emailCustomers: boolean
+  mailConfigured: boolean
+  mailFrom: string
 }
 // ── İNDİRİM KUPONLARI ──
 export interface Coupon {
@@ -192,6 +195,9 @@ export async function saveNotify(patch: Partial<NotifySettings> & { telegramToke
 export async function detectTelegramChats(token?: string) {
   const { chats } = await request<{ chats: { id: string; name: string; type: string }[] }>('/admin/notify/detect', 'POST', { token: token || '' })
   return chats
+}
+export async function testCustomerMail(to: string) {
+  await request('/admin/notify/test-mail', 'POST', { to })
 }
 export async function testTelegram() {
   await request('/admin/notify/test', 'POST', {})

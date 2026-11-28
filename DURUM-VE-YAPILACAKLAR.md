@@ -58,6 +58,35 @@ yorumlar bir kez yüklenir.
   değiştirilen fiyat siparişe yansımaz.
 - Müşteri yorumları onaylanana kadar yayınlanmaz (Panel → Yorumlar).
 
+## Yönetim paneli (Kasım 2026 yenilemesi)
+- **Telefonda uygulama gibi:** altta sabit menü (Panel, Siparişler, Ürünler, Yorumlar, Daha fazla);
+  bekleyen sipariş / onay bekleyen yorum / okunmamış mesaj sayıları menüde rozet olarak görünür
+  (her dakika ve sekmeye dönünce yenilenir). Pencereler telefonda alttan tam ekran açılır,
+  kaydet düğmeleri hep görünür.
+- **Panel:** bu ay ciro (geçen aya göre değişim), aktif/kargodaki sipariş, puan; dokununca ilgili
+  listeyi açan "Yapılacaklar"; son siparişler; son 6 ay ciro grafiği; "Yeni ürün" ve "Kupon" kısayolları.
+- **Siparişler:** durum sekmeleri (Aktif, Beklemede, …, Tümü), ürün/telefon/isimle arama, her kartta
+  tek dokunuşla sıradaki adım (Onayla → Üretime al → Paketlemeye al → Kargoya ver → Teslim edildi).
+  "Kargoya ver" takip kodu ister. Her adımdan sonra "WhatsApp'ta bildir" kısayolu çıkar.
+  Detayda tıklanabilir durum adımları, hediye notu, geçmiş (müşteriye giden e-postalar dahil);
+  silme yalnızca detayda ve iptalden ayrı.
+- **Ürün formu:** tek sayfa — fotoğraflar en üstte, ad ve fiyat zorunlu (0 TL kaydedilmez),
+  hatalar alanın yanında, ayrıntılar katlanabilir bölümde, kaydedilmemiş değişiklikle kapatırken uyarı.
+- **Ürün listesi:** kategori sekmeleri, seyrek işlemler (sitede gör, kopyala, sil) "⋯" menüsünde,
+  toplu göster/gizle/sil şeridi.
+- **Yorumlar:** onay bekleyenler önce açılır, "Yayınla" ve "Hepsini yayınla".
+- **Site ayarları ve Kuponlar:** kaydedilmemiş değişiklik şeridi ve sayfadan çıkarken uyarı.
+- Şablondan kalan düzen çekmecesi, profil menüsü ve İngilizce metinler kaldırıldı.
+
+## Müşteriye otomatik e-posta
+- Sipariş durumu panelden değişince (onaylandı, üretimde, paketleniyor, kargoda, teslim edildi, iptal)
+  müşteriye e-posta gider. Google ile giriş yapanların hesap e-postası, misafirlerin sepette
+  yazdığı (isteğe bağlı) e-posta kullanılır.
+- Gönderim **Resend** ile: `RESEND_API_KEY` ve `MAIL_FROM` ortam değişkenleri (bkz. `.env.example`).
+  Tanımlı değilse hiçbir şey gönderilmez. Panel → Bildirimler → "Müşteriye e-posta": aç/kapa ve deneme gönderimi.
+- Gönderilemezse durum yine kaydedilir; sonuç sipariş geçmişinde görünür. Yanıtlanma adresi
+  Site ayarları → Yasal bilgiler'deki e-postadır.
+
 ## Sipariş yönetimi
 - **Telegram bildirimi:** Panel → Bildirimler. @BotFather ile bot oluşturup token'ı
   yapıştırın, bota "merhaba" yazın, "Sohbeti bul" → Kaydet → "Deneme mesajı gönder".
@@ -272,8 +301,8 @@ npm run dev               # site + panel + API birlikte (Vite içinde)
   Instagram ve Google'da kendi başlık, açıklama, fotoğraf ve fiyatıyla görünür
   (değişiklik en geç ~1 dakikada yansır). Silinen/gizlenen ürün linkleri 404 + `noindex` döner.
   Sabit sayfalar (koleksiyon, hikaye, iletişim) yine derlemede `scripts/prerender.mjs` ile üretilir.
-- Sipariş durumu değişince müşteriye mesaj otomatik gitmiyor; panelde hazır
-  WhatsApp mesajı tek tıkla gönderiliyor (WhatsApp Business API ücretli olduğu için).
+- Sipariş durumu değişince müşteriye otomatik **e-posta** gidiyor (Resend kurulunca).
+  WhatsApp mesajı otomatik değil; panelde tek tıkla gönderiliyor (WhatsApp Business API ücretli olduğu için).
 - Online ödeme yok; ödeme WhatsApp üzerinden konuşuluyor.
 - Telefonla (SMS kodu) giriş yok; SMS firması hesabı açılınca otomatik sipariş
   mesajlarıyla birlikte eklenecek.

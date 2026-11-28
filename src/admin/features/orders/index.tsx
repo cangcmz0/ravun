@@ -100,12 +100,15 @@ export function Orders() {
   const offerWhatsApp = (order: any) => {
     const phone = normalizeTrPhone(order.customerPhone)
     if (!phone) {
-      toast.success(`${order.orderNo} → ${orderStatusLabel(order.status)}`)
+      const lm = Array.isArray(order.emailLog) ? order.emailLog[order.emailLog.length - 1] : null
+      toast.success(`${order.orderNo} → ${orderStatusLabel(order.status)}`, lm && lm.status === order.status && lm.ok ? { description: 'Müşteriye e-posta gönderildi.' } : undefined)
       return
     }
     const text = buildMessage(TEMPLATE_FOR_STATUS[order.status] || 'received', order, order.cargoCode || '', msgConfig || undefined)
+    const lastMail = Array.isArray(order.emailLog) ? order.emailLog[order.emailLog.length - 1] : null
+    const mailed = lastMail && lastMail.status === order.status && lastMail.ok && Date.now() - new Date(lastMail.at).getTime() < 60_000
     toast.success(`${order.orderNo} → ${orderStatusLabel(order.status)}`, {
-      description: 'Müşteriye haber vermek ister misiniz?',
+      description: mailed ? 'Müşteriye e-posta gönderildi. WhatsApp’tan da yazmak ister misiniz?' : 'Müşteriye haber vermek ister misiniz?',
       action: { label: 'WhatsApp’ta bildir', onClick: () => window.open(whatsappUrl(phone, text), '_blank', 'noopener,noreferrer') },
       duration: 8000,
     })

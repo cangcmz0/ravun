@@ -2044,7 +2044,7 @@ function Contact({settings}){
    Sipariş kaydı oluşturulamazsa müşteri yine WhatsApp ile sipariş verebilir. */
 function CartDrawer({open, cart, setOpen, inc, dec, remove, createOrder, clearCart, go, account}){
   const [step,setStep]=useState('cart');
-  const [customer,setCustomer]=useState({name:'',phone:'',note:''});
+  const [customer,setCustomer]=useState({name:'',phone:'',email:'',note:''});
   // Giriş yapmış müşterinin adı ve (daha önce verdiği) telefonu hazır gelir.
   useEffect(()=>{
     if(open && account?.customer) setCustomer(c=>({...c, name:c.name||account.customer.name||'', phone:c.phone||account.customer.phone||''}));
@@ -2063,6 +2063,8 @@ function CartDrawer({open, cart, setOpen, inc, dec, remove, createOrder, clearCa
   const phoneDigits=customer.phone.replace(/\D/g,'');
   const nameOk=customer.name.trim().length>=2;
   const phoneOk=phoneDigits.length>=10;
+  const emailVal=customer.email.trim();
+  const emailOk=!emailVal||/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(emailVal);
   const waUrl=order=>`https://wa.me/${WA_NUMBER}?text=${encodeURIComponent(buildCartWhatsAppMessage({cart,total,itemCount,giftCount,customer,created:order,coupon}))}`;
   useEffect(()=>{
     if(!open)return;
@@ -2076,14 +2078,14 @@ function CartDrawer({open, cart, setOpen, inc, dec, remove, createOrder, clearCa
     // Sipariş tamamlandıysa çekmece kapanırken sepet temizlenir ve akış başa döner.
     if(created) clearCart?.();
     setCreated(null); setOrderError(''); setTouched(false); setStep('cart');
-    if(created){ setCustomer({name:'',phone:'',note:''}); setCoupon(null); }
+    if(created){ setCustomer({name:'',phone:'',email:'',note:''}); setCoupon(null); }
   },[open]);
   const submitOrder=async()=>{
     setTouched(true);
-    if(!nameOk||!phoneOk||!accepted||busy||cart.length===0)return;
+    if(!nameOk||!phoneOk||!emailOk||!accepted||busy||cart.length===0)return;
     setBusy(true); setOrderError('');
     try{
-      const order=await createOrder({customerName:customer.name.trim(),customerPhone:customer.phone.trim(),note:customer.note.trim(),acceptedTerms:true,couponCode:coupon?.code||''});
+      const order=await createOrder({customerName:customer.name.trim(),customerPhone:customer.phone.trim(),customerEmail:account?.customer?'':emailVal,note:customer.note.trim(),acceptedTerms:true,couponCode:coupon?.code||''});
       setCreated(order); setStep('done');
     }catch(err){
       if(err.field==='coupon') setCoupon(null);
@@ -2136,6 +2138,13 @@ function CartDrawer({open, cart, setOpen, inc, dec, remove, createOrder, clearCa
                 <input value={customer.phone} onChange={e=>setCustomer(c=>({...c,phone:e.target.value}))} autoComplete="tel" inputMode="tel" placeholder="05xx xxx xx xx"/>
                 {touched&&!phoneOk&&<em>Geçerli bir telefon numarası yazın.</em>}
               </label>
+              {!account?.customer&&(
+                <label className={`cxField ${touched&&!emailOk?'cxInvalid':''}`}>
+                  <span>E-posta (isteğe bağlı)</span>
+                  <input type="email" value={customer.email} onChange={e=>setCustomer(c=>({...c,email:e.target.value}))} autoComplete="email" inputMode="email" placeholder="Sipariş durumunu e-postayla bildirelim"/>
+                  {touched&&!emailOk&&<em>E-posta adresini kontrol edin.</em>}
+                </label>
+              )}
               <div className="cxField">
                 <span>Not (isteğe bağlı)</span>
                 <div className="cxChips">
@@ -3195,6 +3204,7 @@ function App(){
       items:cart.map(({id,baseId,qty,selectedSize,selectedColor,giftWrap,giftStyle,giftNote,giftRecipient,giftDelivery})=>({id,baseId:baseId??id,qty,selectedSize,selectedColor,giftWrap,giftStyle,giftNote,giftRecipient,giftDelivery})),
       customerName:customer.customerName||'',
       customerPhone:customer.customerPhone||'',
+      customerEmail:customer.customerEmail||'',
       note:customer.note||'',
       acceptedTerms:customer.acceptedTerms===true,
       couponCode:customer.couponCode||''

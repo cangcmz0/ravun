@@ -6,6 +6,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { productPageOptions, renderPage } from './seo-page.js'
+import { EMAIL_STATUSES, mailConfigured, orderStatusEmail, sendMail } from './mailer.js'
 import crypto from 'crypto'
 import { db, tx } from './db.js'
 import {
@@ -99,6 +100,12 @@ async function sitemap(req) {
   return { status: 200, headers: { 'Content-Type': 'application/xml; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }, body: Buffer.from(xml) }
 }
 
+// Üye olmadan sipariş veren müşterinin isteğe bağlı e-postası (durum bildirimleri için)
+function guestEmail(value) {
+  const e = String(value || '').trim().toLowerCase().slice(0, 120)
+  return /^[^\s@<>"']+@[^\s@<>"']+\.[a-z]{2,}$/.test(e) ? e : ''
+}
+
 function makeOrderNo() {
   const d = new Date()
   const ymd = `${String(d.getFullYear()).slice(-2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`
@@ -123,6 +130,38 @@ async function googleVerify(name) {
   const file = (await loadSettings(p)).googleVerifyFile
   if (!file || file !== name) return fail(404, 'Bulunamadı')
   return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' }, body: Buffer.from(`google-site-verification: ${file}`) }
+}
+
+// ── MÜŞTERİYE DURUM E-POSTASI ──
+// Siparişte e-posta varsa ve panelde kapatılmadıysa gönderilir; sonuç
+// siparişin emailLog alanına yazılır (panelde sipariş geçmişinde görünür).
+// Hata asla yukarı taşınmaz: durum değişikliği her durumda kaydedilmiş olur.
+async function emailCustomerOnStatus(p, row, req) {
+  try {
+    const order = orderRow(row)
+    const to = guestEmail(order.customerEmail)
+    if (!to || !EMAIL_STATUSES.includes(order.status) || !mailConfigured()) return null
+    const cfg = await loadNotify(p)
+    if (cfg.emailCustomers === false) return null
+    const site = await loadSettings(p)
+    const mail = orderStatusEmail(order, order.status, { origin: siteOrigin(req), cargoCompany: cfg.cargoCompany, cargoTrackUrl: cfg.cargoTrackUrl })
+    let entry
+    try {
+      await sendMail({ to, ...mail, replyTo: guestEmail(site.sellerEmail) || undefined })
+      entry = { status: order.status, at: new Date().toISOString(), ok: true }
+    } catch (err) {
+      console.warn('[mail] durum e-postası gönderilemedi:', err.message)
+      entry = { status: order.status, at: new Date().toISOString(), ok: false, error: cleanText(err.message, 200) }
+    }
+    const { rows } = await p.query(
+      `UPDATE orders SET data = jsonb_set(data, '{emailLog}', COALESCE(data->'emailLog', '[]'::jsonb) || $2::jsonb) WHERE id = $1 RETURNING *`,
+      [row.id, JSON.stringify([entry])],
+    )
+    return rows[0] || null
+  } catch (err) {
+    console.warn('[mail] durum e-postası atlandı:', err.message)
+    return null
+  }
 }
 
 // ── ÜRÜN SAYFASI (paylaşım önizlemesi) ──
@@ -275,7 +314,7 @@ async function createOrder(req) {
       source: 'site',
       history: [{ status: 'pending', at: new Date().toISOString() }],
       legal: { acceptedAt: new Date().toISOString(), version: LEGAL_VERSION },
-      ...(cust ? { customerId: String(cust.id), customerEmail: cust.email } : {}),
+      ...(cust ? { customerId: String(cust.id), customerEmail: cust.email } : guestEmail(body.customerEmail) ? { customerEmail: guestEmail(body.customerEmail) } : {}),
     }
     let orderNo = makeOrderNo()
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -610,6 +649,8 @@ async function adminRoute(req, seg) {
       const patch = {}
       if (b.cargoCode !== undefined) patch.cargoCode = cleanText(b.cargoCode, 80)
       if (b.note !== undefined) patch.note = cleanText(b.note, 500)
+      const before = await p.query('SELECT status FROM orders WHERE id = $1', [oid])
+      const prevStatus = before.rows[0]?.status
       // Durum değiştiyse müşterinin takip sayfasında görünen geçmişe eklenir.
       const { rows } = await p.query(
         `UPDATE orders SET
@@ -623,7 +664,9 @@ async function adminRoute(req, seg) {
         [oid, status ?? null, patch],
       )
       if (!rows[0]) return fail(404, 'Sipariş bulunamadı.')
-      return json(200, { order: orderRow(rows[0]) }, NO_STORE)
+      let row = rows[0]
+      if (status && status !== prevStatus) row = (await emailCustomerOnStatus(p, row, req)) || row
+      return json(200, { order: orderRow(row) }, NO_STORE)
     }
     if (m === 'DELETE') {
       await p.query('DELETE FROM orders WHERE id = $1', [oid])
@@ -689,6 +732,18 @@ async function adminRoute(req, seg) {
     if (m === 'POST' && id === 'detect') {
       const chats = await detectChats(cfg, typeof req.body?.token === 'string' ? req.body.token : '')
       return json(200, { chats }, NO_STORE)
+    }
+    if (m === 'POST' && id === 'test-mail') {
+      const to = guestEmail(req.body?.to)
+      if (!to) return fail(400, 'Geçerli bir e-posta adresi yazın.')
+      const site = await loadSettings(p)
+      const sample = orderStatusEmail(
+        { orderNo: 'RVN-ORNEK-001', customerName: 'Ravun', items: [{ qty: 1, title: 'Örnek ürün' }], total: 0, cargoCode: '' },
+        'approved',
+        { origin: siteOrigin(req) },
+      )
+      await sendMail({ to, subject: `Deneme: ${sample.subject}`, text: sample.text, html: sample.html, replyTo: guestEmail(site.sellerEmail) || undefined })
+      return json(200, { ok: true }, NO_STORE)
     }
     if (m === 'POST' && id === 'test') {
       await sendTelegram(cfg, '✅ <b>Ravun bildirimleri çalışıyor.</b>\nYeni sipariş, yorum ve mesajlar buraya gelecek.')

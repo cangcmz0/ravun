@@ -7,6 +7,7 @@
 // Bildirim gönderilemezse (Telegram'a ulaşılamaz, token hatalı…) sipariş/yorum
 // yine kaydedilir; hata yalnızca sunucu günlüğüne yazılır.
 import { cleanText } from './sanitize.js'
+import { mailConfigured, mailFrom } from './mailer.js'
 
 const API_BASE = () => (process.env.TELEGRAM_API_BASE || 'https://api.telegram.org').replace(/\/+$/, '')
 const TOKEN_RE = /^\d{5,15}:[A-Za-z0-9_-]{30,64}$/
@@ -44,6 +45,8 @@ export function sanitizeNotify(src, prev = {}) {
     out.events = {}
     for (const k of NOTIFY_EVENTS) out.events[k] = s.events[k] !== false
   }
+  // Sipariş durumu değişince müşteriye e-posta (varsayılan açık; gönderim için RESEND_API_KEY + MAIL_FROM gerekir)
+  if (s.emailCustomers !== undefined) out.emailCustomers = s.emailCustomers !== false
   if (s.paymentInfo !== undefined) out.paymentInfo = String(s.paymentInfo ?? '').replace(/\r/g, '').slice(0, 600).trim()
   if (s.cargoCompany !== undefined) out.cargoCompany = cleanText(s.cargoCompany, 60)
   if (s.cargoTrackUrl !== undefined) {
@@ -78,6 +81,9 @@ export function publicNotify(cfg) {
     paymentInfo: cfg.paymentInfo || '',
     cargoCompany: cfg.cargoCompany || '',
     cargoTrackUrl: cfg.cargoTrackUrl || '',
+    emailCustomers: cfg.emailCustomers !== false,
+    mailConfigured: mailConfigured(),
+    mailFrom: mailFrom(),
   }
 }
 

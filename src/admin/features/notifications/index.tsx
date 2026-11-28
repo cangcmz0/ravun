@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
-import { BellRing, CheckCircle2, ExternalLink, Loader2, Save, Search, Send, Truck, Unplug } from 'lucide-react'
+import { BellRing, CheckCircle2, ExternalLink, Loader2, Mail, Save, Search, Send, Truck, Unplug } from 'lucide-react'
 import {
   type NotifySettings,
   detectTelegramChats,
   errorMessage,
   fetchNotify,
   saveNotify,
+  testCustomerMail,
   testTelegram,
 } from '@/lib/api'
 import { Badge } from '@/components/ui/badge'
@@ -41,7 +42,8 @@ export function Notifications() {
   const [chatId, setChatId] = useState('')
   const [events, setEvents] = useState({ orders: true, reviews: true, messages: true })
   const [chats, setChats] = useState<{ id: string; name: string; type: string }[] | null>(null)
-  const [busy, setBusy] = useState<'' | 'save' | 'detect' | 'test' | 'remove' | 'order'>('')
+  const [busy, setBusy] = useState<'' | 'save' | 'detect' | 'test' | 'remove' | 'order' | 'mail' | 'mailtest'>('')
+  const [mailTo, setMailTo] = useState('')
   const [order, setOrder] = useState({ cargoCompany: '', cargoTrackUrl: '', paymentInfo: '' })
 
   const apply = (n: NotifySettings) => {
@@ -102,6 +104,18 @@ export function Notifications() {
       if (url && !/^https:\/\//i.test(url)) throw new Error('Takip adresi https:// ile başlamalı.')
       apply(await saveNotify({ cargoCompany: order.cargoCompany.trim(), cargoTrackUrl: url, paymentInfo: order.paymentInfo.trim() }))
       toast.success('Sipariş mesaj ayarları kaydedildi')
+    })
+
+  const toggleCustomerMail = (on: boolean) =>
+    run('mail', async () => {
+      apply(await saveNotify({ emailCustomers: on }))
+      toast.success(on ? 'Müşteriye durum e-postaları açık' : 'Müşteriye durum e-postaları kapalı')
+    })
+
+  const sendTestMail = () =>
+    run('mailtest', async () => {
+      await testCustomerMail(mailTo.trim())
+      toast.success('Deneme e-postası gönderildi. Gelen kutusunu (ve spam klasörünü) kontrol edin.')
     })
 
   const connected = Boolean(cfg?.hasToken && cfg?.telegramChatId)
@@ -254,6 +268,47 @@ export function Notifications() {
                 <Button onClick={saveOrder} disabled={!!busy}>
                   {busy === 'order' ? <Loader2 className='size-4 animate-spin' /> : <Save className='size-4' />} Kaydet
                 </Button>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <div className='flex items-center justify-between gap-2'>
+                  <CardTitle className='flex items-center gap-2'><Mail className='size-5' /> Müşteriye e-posta</CardTitle>
+                  {cfg?.mailConfigured ? <Badge className='bg-emerald-600 text-white'>Kurulu</Badge> : <Badge variant='secondary'>Kurulmadı</Badge>}
+                </div>
+                <CardDescription>
+                  Sipariş durumunu değiştirdiğinizde (onaylandı, üretimde, kargoda, teslim edildi, iptal) müşteriye otomatik e-posta gider.
+                  Google ile giriş yapan müşterilerin ve sepette e-postasını yazanların siparişlerinde çalışır.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className='space-y-5'>
+                <label className='flex items-center justify-between gap-3 rounded-xl border p-3'>
+                  <span>
+                    <span className='block text-sm font-medium'>Durum değişince e-posta gönder</span>
+                    <span className='text-muted-foreground block text-xs'>{cfg?.mailConfigured ? `Gönderen: ${cfg.mailFrom}` : 'Önce aşağıdaki kurulumu yapın.'}</span>
+                  </span>
+                  <Switch checked={!!cfg?.emailCustomers} disabled={!cfg || busy === 'mail'} onCheckedChange={toggleCustomerMail} />
+                </label>
+                {cfg?.mailConfigured ? (
+                  <div className='space-y-1.5'>
+                    <Label htmlFor='mail-test'>Deneme e-postası</Label>
+                    <div className='flex gap-2'>
+                      <Input id='mail-test' type='email' value={mailTo} onChange={(e) => setMailTo(e.target.value)} placeholder='kendi@adresiniz.com' />
+                      <Button variant='outline' onClick={sendTestMail} disabled={!!busy || !mailTo.trim()}>
+                        {busy === 'mailtest' ? <Loader2 className='size-4 animate-spin' /> : <Send className='size-4' />} Gönder
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <ol className='text-muted-foreground list-decimal space-y-1.5 ps-5 text-sm'>
+                    <li><a className='text-primary underline underline-offset-2' href='https://resend.com' target='_blank' rel='noreferrer'>resend.com</a>'da ücretsiz hesap açın (ayda 3.000 e-posta).</li>
+                    <li><b>Domains</b> bölümünden alan adınızı ekleyip verilen DNS kayıtlarını girin.</li>
+                    <li><b>API Keys</b> → yeni anahtar oluşturun.</li>
+                    <li>Vercel → Settings → Environment Variables: <code className='bg-muted rounded px-1'>RESEND_API_KEY</code> ve <code className='bg-muted rounded px-1'>MAIL_FROM</code> (ör. <code className='bg-muted rounded px-1'>Ravun Atölye &lt;siparis@alanadiniz.com&gt;</code>) ekleyip yeniden yayınlayın.</li>
+                  </ol>
+                )}
+                <p className='text-muted-foreground text-xs'>E-postanın yanıtlanma adresi, Site ayarları → Yasal bilgiler'deki e-postanızdır. Gönderilip gönderilmediği sipariş detayındaki geçmişte görünür.</p>
               </CardContent>
             </Card>
           </div>

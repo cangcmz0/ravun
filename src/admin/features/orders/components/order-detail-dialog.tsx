@@ -126,6 +126,12 @@ export function OrderDetailDialog({ open, onOpenChange, order, focus, onSave, on
   const cargoUrl = cargoLink(cargoCode.trim(), msgConfig || undefined)
   const flowIndex = FLOW.indexOf(status as (typeof FLOW)[number])
   const history: { status: string; at: string }[] = Array.isArray(order.history) ? order.history : []
+  const emailLog: { status: string; at: string; ok: boolean; error?: string }[] = Array.isArray(order.emailLog) ? order.emailLog : []
+  // Durum geçmişi ve müşteriye giden e-postalar tek zaman çizelgesinde
+  const timeline = [
+    ...history.map((h) => ({ kind: 'status' as const, at: h.at, status: h.status })),
+    ...emailLog.map((e) => ({ kind: 'mail' as const, at: e.at, status: e.status, ok: e.ok, error: e.error })),
+  ].sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
 
   const save = async (extra: Record<string, unknown> = {}) => {
     if (cargoMissing) {
@@ -360,11 +366,21 @@ export function OrderDetailDialog({ open, onOpenChange, order, focus, onSave, on
           <section className='space-y-2'>
             <h3 className='text-sm font-semibold'>Geçmiş</h3>
             <ol className='border-border relative ms-2 space-y-2.5 border-s ps-4'>
-              {[...history].reverse().map((h, i) => (
-                <li key={`${h.at}-${i}`} className='relative text-sm'>
-                  <span className={cn('absolute -start-[21px] top-1.5 size-2.5 rounded-full border-2 border-card', i === 0 ? 'bg-primary' : 'bg-muted-foreground/40')} />
-                  <span className='font-medium'>{orderStatusLabel(h.status)}</span>
-                  <span className='text-muted-foreground'> · {fullDate(h.at)}</span>
+              {timeline.map((h, i) => (
+                <li key={`${h.kind}-${h.at}-${i}`} className='relative text-sm'>
+                  <span className={cn('absolute -start-[21px] top-1.5 size-2.5 rounded-full border-2 border-card', h.kind === 'mail' ? (h.ok ? 'bg-emerald-500' : 'bg-destructive') : i === 0 ? 'bg-primary' : 'bg-muted-foreground/40')} />
+                  {h.kind === 'mail' ? (
+                    <span className={cn(h.ok ? 'text-muted-foreground' : 'text-destructive')}>
+                      <Mail className='me-1 inline size-3.5 align-[-2px]' />
+                      {h.ok ? `Müşteriye “${orderStatusLabel(h.status)}” e-postası gönderildi` : `E-posta gönderilemedi${h.error ? `: ${h.error}` : ''}`}
+                      <span className='text-muted-foreground'> · {fullDate(h.at)}</span>
+                    </span>
+                  ) : (
+                    <>
+                      <span className='font-medium'>{orderStatusLabel(h.status)}</span>
+                      <span className='text-muted-foreground'> · {fullDate(h.at)}</span>
+                    </>
+                  )}
                 </li>
               ))}
               {!history.length && <li className='text-muted-foreground text-sm'>Sipariş oluşturuldu · {fullDate(order.createdAt)}</li>}
