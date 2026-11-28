@@ -284,11 +284,24 @@ Sürekli çalışması için `pm2` ya da systemd servisi kullanın.
 
 Veriyi Neon'dan VPS'e taşımak: `pg_dump "$NEON_URL" | psql "$VPS_URL"`.
 
+## Testler ve otomatik kontrol
+- `npm test`: birim testleri (girdi temizleme, kupon, PIN kuralları, bot tuzağı, görsel doğrulama,
+  paylaşım önizlemesi, e-posta şablonları) ve gerçek PostgreSQL ile uçtan uca API testleri
+  (sipariş, kupon, giriş/kilit, yönetici yetkisi, durum e-postası, takip gizliliği, yorum onayı,
+  istek sınırları, ürün sayfası, site haritası).
+- API testleri için `TEST_DATABASE_URL` gerekir ve veritabanı adı **`_test` ile bitmelidir**
+  (testler tabloları sıfırlar; canlı veritabanına yanlışlıkla bağlanamaz). Tanımlı değilse API testleri atlanır.
+- `npm run check`: tip kontrolü + derleme + testler.
+- GitHub Actions (`.github/workflows/ci.yml`): her gönderimde ve pull request'te tip kontrolü,
+  derleme, testler (geçici Postgres ile) ve bağımlılık güvenlik taraması çalışır. Kırmızı görünen
+  bir değişikliği `main`'e birleştirmeyin.
+
 ## Yerel geliştirme
 ```
 cp .env.example .env      # DATABASE_URL (yerel Postgres) ve ADMIN_PIN
 npm install
 npm run dev               # site + panel + API birlikte (Vite içinde)
+npm run check             # yayına almadan önce: tip kontrolü + derleme + testler
 ```
 
 ## Eski listeden kapananlar
