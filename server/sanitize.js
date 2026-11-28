@@ -139,7 +139,7 @@ const SETTINGS_TEXT_LIMITS = {
 const SETTINGS_MULTILINE = { collectionTitle: 160, atelierTitle: 160 }
 const SETTINGS_FLAGS = [
   'showAtelierFeature', 'showEditions', 'showArchive', 'showStoryPreview', 'showPromise',
-  'showProcess', 'showTrustFlow', 'showBrandExperience', 'showJournal', 'showCta',
+  'showProcess', 'showTrustFlow', 'showBrandExperience', 'showJournal', 'showReviews', 'showCta',
 ]
 
 export function sanitizeSettings(s) {

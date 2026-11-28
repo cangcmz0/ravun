@@ -422,7 +422,7 @@ export const DEFAULT_SITE_SETTINGS = {
   categorySettings: DEFAULT_CATEGORY_SETTINGS,
   giftTitle: 'Hediye olarak hazırlansın', giftDesc: 'Kraft kutu, Ravun kartı, not alanı ve korumalı sunum seçeneği.', giftPrice: 180,
   showAtelierFeature: false, showEditions: false, showArchive: true, showStoryPreview: true, showPromise: false,
-  showProcess: false, showTrustFlow: false, showBrandExperience: false, showJournal: false, showCta: true,
+  showProcess: false, showTrustFlow: false, showBrandExperience: false, showJournal: false, showReviews: true, showCta: true,
 }
 export function normalizeSiteSettings(value: any): typeof DEFAULT_SITE_SETTINGS {
   const incoming = value && typeof value === 'object' ? value : {}
@@ -459,6 +459,7 @@ export function normalizeSiteSettings(value: any): typeof DEFAULT_SITE_SETTINGS 
     showTrustFlow: typeof incoming.showTrustFlow === 'boolean' ? incoming.showTrustFlow : DEFAULT_SITE_SETTINGS.showTrustFlow,
     showBrandExperience: typeof incoming.showBrandExperience === 'boolean' ? incoming.showBrandExperience : DEFAULT_SITE_SETTINGS.showBrandExperience,
     showJournal: typeof incoming.showJournal === 'boolean' ? incoming.showJournal : DEFAULT_SITE_SETTINGS.showJournal,
+    showReviews: typeof incoming.showReviews === 'boolean' ? incoming.showReviews : DEFAULT_SITE_SETTINGS.showReviews,
     showCta: typeof incoming.showCta === 'boolean' ? incoming.showCta : DEFAULT_SITE_SETTINGS.showCta,
     categorySettings: safeCats,
   }

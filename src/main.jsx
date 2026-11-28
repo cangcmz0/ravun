@@ -85,6 +85,7 @@ const DEFAULT_SITE_SETTINGS = {
   showTrustFlow: false,
   showBrandExperience: false,
   showJournal: false,
+  showReviews: true,
   showCta: true
 };
 const steps = [
@@ -487,6 +488,7 @@ function normalizeSiteSettings(value) {
     showTrustFlow: staleVisualPreset ? DEFAULT_SITE_SETTINGS.showTrustFlow : (typeof incoming.showTrustFlow === 'boolean' ? incoming.showTrustFlow : DEFAULT_SITE_SETTINGS.showTrustFlow),
     showBrandExperience: staleVisualPreset ? DEFAULT_SITE_SETTINGS.showBrandExperience : (typeof incoming.showBrandExperience === 'boolean' ? incoming.showBrandExperience : DEFAULT_SITE_SETTINGS.showBrandExperience),
     showJournal: staleVisualPreset ? DEFAULT_SITE_SETTINGS.showJournal : (typeof incoming.showJournal === 'boolean' ? incoming.showJournal : DEFAULT_SITE_SETTINGS.showJournal),
+    showReviews: typeof incoming.showReviews === 'boolean' ? incoming.showReviews : DEFAULT_SITE_SETTINGS.showReviews,
     showCta: staleVisualPreset ? DEFAULT_SITE_SETTINGS.showCta : (typeof incoming.showCta === 'boolean' ? incoming.showCta : DEFAULT_SITE_SETTINGS.showCta),
     categorySettings: safeCats,
     categories: Array.isArray(incoming.categories) ? incoming.categories.map(x => cleanText(x, 40)).filter(Boolean).slice(0, 30) : [],
@@ -2388,7 +2390,7 @@ function CookieNotice({go}){
   const ok=()=>{try{localStorage.setItem('ravun:cookieOk','1');}catch{} setShow(false);};
   return (
     <div className="cookieNote" role="region" aria-label="Çerez bilgilendirmesi">
-      <p>Sitemiz yalnızca sepet, favoriler ve oturum için gerekli çerezleri kullanır; reklam veya izleme çerezi yoktur. <button type="button" className="linkBtn" onClick={()=>go('legal:cerez-politikasi')}>Çerez politikası</button></p>
+      <p><span className="cookieLong">Sitemiz yalnızca sepet, favoriler ve oturum için gerekli çerezleri kullanır; reklam veya izleme çerezi yoktur. </span><span className="cookieShort">Yalnızca gerekli çerezler, izleme yok. </span><button type="button" className="linkBtn" onClick={()=>go('legal:cerez-politikasi')}><span className="cookieLong">Çerez politikası</span><span className="cookieShort">Detay</span></button></p>
       <button type="button" className="cookieOk" onClick={ok}>Tamam</button>
     </div>
   );
@@ -2852,6 +2854,53 @@ function OrderTrustFlow({go}){
     </section>
   );
 }
+/* ── ANA SAYFA: MÜŞTERİ YORUMLARI ──
+   Onaylı yorumlardan en iyi puanlı ve en uzun olanlar seçilir; yorum yoksa bölüm hiç görünmez. */
+function HomeReviews({products, allReviews, goProduct}){
+  const items=useMemo(()=>{
+    const byId=new Map((products||[]).filter(p=>p.visible!==false).map(p=>[String(p.id),p]));
+    const all=[];
+    Object.entries(allReviews||{}).forEach(([pid,list])=>{
+      const product=byId.get(String(pid)); if(!product) return;
+      reviewList(allReviews,pid).forEach(r=>{ if(r.text && r.text.length>=20) all.push({...r,product}); });
+    });
+    return all.sort((a,b)=>(b.rating-a.rating)||((b.photos?.length?1:0)-(a.photos?.length?1:0))||(b.text.length-a.text.length)).slice(0,6);
+  },[products,allReviews]);
+  const stats=useMemo(()=>{
+    let n=0,sum=0;
+    Object.keys(allReviews||{}).forEach(pid=>reviewList(allReviews,pid).forEach(r=>{n++;sum+=r.rating;}));
+    return {n,avg:n?sum/n:0};
+  },[allReviews]);
+  if(!items.length) return null;
+  return (
+    <section className="homeReviews section" aria-labelledby="homeReviewsTitle">
+      <div className="hrHead reveal">
+        <div>
+          <p className="hpEyebrow">MÜŞTERİLERİMİZDEN</p>
+          <h2 id="homeReviewsTitle" className="hpTitle">Evlerine giden<br/><em>parçalar anlatıyor</em></h2>
+        </div>
+        <div className="hrScore" aria-label={`Ortalama ${stats.avg.toFixed(1)} puan, ${stats.n} değerlendirme`}>
+          <strong>{stats.avg.toFixed(1)}</strong>
+          <div><span className="hrStars" aria-hidden="true">{'★'.repeat(Math.round(stats.avg))}<i>{'★'.repeat(5-Math.round(stats.avg))}</i></span><span>{stats.n} değerlendirme</span></div>
+        </div>
+      </div>
+      <div className="hrGrid">
+        {items.map(r=>(
+          <figure key={`${r.product.id}-${r.id}`} className="hrCard reveal">
+            <div className="hrStars" aria-hidden="true">{'★'.repeat(r.rating)}<i>{'★'.repeat(5-r.rating)}</i></div>
+            <blockquote>“{r.text.length>260?r.text.slice(0,257).trimEnd()+'…':r.text}”</blockquote>
+            {r.photos?.length>0&&<div className="hrPhotos">{r.photos.slice(0,3).map(u=><img key={u} src={u} alt={`${r.name} fotoğrafı`} loading="lazy" decoding="async"/>)}</div>}
+            <figcaption>
+              <span className="hrAvatar" aria-hidden="true">{r.avatar}</span>
+              <span className="hrWho"><b>{r.name}</b><small>{r.date}</small></span>
+              <button type="button" className="hrProduct" onClick={()=>goProduct(r.product.id)}>{r.product.title} <b>↗</b></button>
+            </figcaption>
+          </figure>
+        ))}
+      </div>
+    </section>
+  );
+}
 /* ── ANA SAYFA ── */
 /* Site Ayarları > Görünürlük anahtarlarının her biri burada bir bölümü açıp kapatır. */
 function Home({add, go, goProduct, products, allReviews, favorites, toggleFav, settings}){
@@ -2868,6 +2917,7 @@ function Home({add, go, goProduct, products, allReviews, favorites, toggleFav, s
     {settings?.showTrustFlow&&<OrderTrustFlow go={go}/>}
     {settings?.showBrandExperience&&<BrandExperience go={go}/>}
     {settings?.showJournal&&<AtelierJournal/>}
+    {settings?.showReviews!==false&&<HomeReviews products={products} allReviews={allReviews} goProduct={goProduct}/>}
     {settings?.showCta!==false&&<CTA go={go}/>}
   </>;
 }

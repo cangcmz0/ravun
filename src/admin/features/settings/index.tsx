@@ -38,6 +38,7 @@ const VISIBILITY_SWITCHES = [
   ['showTrustFlow', 'Sipariş akışı', 'Sipariş verme adımlarını anlatan bölüm.'],
   ['showBrandExperience', 'Marka deneyimi', 'Atölye, paketleme, malzeme ve ürün hikayesi kartları.'],
   ['showJournal', 'Atölye günlüğü', 'Kısa üretim notları.'],
+  ['showReviews', 'Müşteri yorumları', 'Onaylı yorumlardan seçilen en fazla 6 yorum (yorum yoksa görünmez).'],
   ['showCta', 'Alt çağrı (CTA) bölümü', 'Sayfa sonundaki "Bize yazın" bandı.'],
 ] as const
 
