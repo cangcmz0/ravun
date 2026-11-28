@@ -2,8 +2,6 @@ import { useEffect } from 'react'
 import { Outlet } from '@tanstack/react-router'
 import { getCookie } from '@/lib/cookies'
 import { cn } from '@/lib/utils'
-import { LayoutProvider } from '@/context/layout-provider'
-import { SearchProvider } from '@/context/search-provider'
 import { useInbox } from '@/stores/inbox-store'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AppSidebar } from '@/components/layout/app-sidebar'
@@ -28,9 +26,7 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
   }, [refresh])
 
   return (
-    <SearchProvider>
-      <LayoutProvider>
-        <SidebarProvider defaultOpen={defaultOpen}>
+    <SidebarProvider defaultOpen={defaultOpen}>
           <SkipToMain />
           <AppSidebar />
           <SidebarInset
@@ -45,8 +41,6 @@ export function AuthenticatedLayout({ children }: AuthenticatedLayoutProps) {
             {children ?? <Outlet />}
           </SidebarInset>
           <MobileTabBar />
-        </SidebarProvider>
-      </LayoutProvider>
-    </SearchProvider>
+    </SidebarProvider>
   )
 }
