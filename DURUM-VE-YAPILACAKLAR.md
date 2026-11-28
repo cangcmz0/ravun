@@ -267,9 +267,11 @@ npm run dev               # site + panel + API birlikte (Vite içinde)
 - ✅ Admin panelinde sürükle-bırak: ürün sırası (tutamaçtan sürükleyerek; fare,
   dokunmatik ve klavye) ve ürün fotoğrafları (dosyaları sürükleyip bırakarak yükleme,
   sürükleyerek sıralama, kapak yapma, kaldırma).
-- `scripts/prerender.mjs` SEO önizleme sayfalarını hâlâ `src/data/products.json`'dan
-  üretiyor. Panelden eklenen yeni ürünler normal çalışır ama paylaşım
-  önizlemesi (og:image vb.) genel site bilgisini gösterir.
+- ✅ Paylaşım önizlemesi: `/urun/:id` artık sunucuda, veritabanındaki güncel ürünle
+  üretiliyor (`server/seo-page.js`). Panelden eklenen/düzenlenen ürünler WhatsApp,
+  Instagram ve Google'da kendi başlık, açıklama, fotoğraf ve fiyatıyla görünür
+  (değişiklik en geç ~1 dakikada yansır). Silinen/gizlenen ürün linkleri 404 + `noindex` döner.
+  Sabit sayfalar (koleksiyon, hikaye, iletişim) yine derlemede `scripts/prerender.mjs` ile üretilir.
 - Sipariş durumu değişince müşteriye mesaj otomatik gitmiyor; panelde hazır
   WhatsApp mesajı tek tıkla gönderiliyor (WhatsApp Business API ücretli olduğu için).
 - Online ödeme yok; ödeme WhatsApp üzerinden konuşuluyor.

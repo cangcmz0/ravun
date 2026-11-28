@@ -45,6 +45,9 @@ http.createServer((req, res) => {
   // Site haritası veritabanından üretilir (vercel.json'daki rewrite ile aynı)
   if (pathname === '/sitemap.xml') { req.url = '/api/sitemap'; return handleNode(req, res) }
   if (/^\/google[a-z0-9]+\.html$/.test(pathname)) { req.url = `/api/gverify${pathname}`; return handleNode(req, res) }
+  // Ürün sayfaları güncel paylaşım önizlemesiyle sunucuda üretilir (vercel.json'daki rewrite ile aynı)
+  const urun = pathname.match(/^\/urun\/([^/]+)\/?$/)
+  if (urun && (req.method === 'GET' || req.method === 'HEAD')) { req.url = `/api/page/urun/${urun[1]}`; return handleNode(req, res) }
   if (req.method !== 'GET' && req.method !== 'HEAD') { res.statusCode = 405; return res.end() }
   const file = resolveStatic(pathname)
   if (file) return sendFile(res, file, pathname.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache')

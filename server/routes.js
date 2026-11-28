@@ -2,6 +2,10 @@
 // Çerçeveden bağımsız: { method, path, query, body, headers, ip, secure }
 // alır, { status, headers, body } döner. Vercel fonksiyonu, Vite geliştirme
 // sunucusu ve VPS'teki bağımsız Node sunucusu aynı fonksiyonu kullanır.
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { productPageOptions, renderPage } from './seo-page.js'
 import crypto from 'crypto'
 import { db, tx } from './db.js'
 import {
@@ -119,6 +123,67 @@ async function googleVerify(name) {
   const file = (await loadSettings(p)).googleVerifyFile
   if (!file || file !== name) return fail(404, 'Bulunamadı')
   return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8' }, body: Buffer.from(`google-site-verification: ${file}`) }
+}
+
+// ── ÜRÜN SAYFASI (paylaşım önizlemesi) ──
+// /urun/:id, sitenin index.html'i alınıp <head> kısmı veritabanındaki güncel
+// ürün bilgisiyle doldurularak sunulur. Gerçek ziyaretçi için sayfa aynıdır
+// (aynı JS/CSS yüklenir); WhatsApp/Instagram/Google ise ürünün kendi başlık,
+// açıklama ve fotoğrafını görür.
+let templateCache = { html: '', at: 0 }
+const SERVER_DIR = path.dirname(fileURLToPath(import.meta.url))
+
+async function loadTemplate(req) {
+  if (templateCache.html && Date.now() - templateCache.at < 5 * 60 * 1000) return templateCache.html
+  let html = ''
+  for (const f of [path.resolve(SERVER_DIR, '../dist/index.html'), path.resolve(process.cwd(), 'dist/index.html')]) {
+    try { html = fs.readFileSync(f, 'utf8'); if (html) break } catch { /* sonraki aday */ }
+  }
+  if (!html) {
+    // Vercel'de dosya fonksiyona dahil edilmediyse sitenin kendi statik index.html'i okunur.
+    try {
+      const res = await fetch(`${siteOrigin(req)}/index.html`, { headers: { 'User-Agent': 'ravun-page-renderer' } })
+      if (res.ok) html = await res.text()
+    } catch { /* aşağıda hata */ }
+  }
+  if (!html || !html.includes('</head>')) throw Object.assign(new Error('Sayfa şablonu bulunamadı.'), { status: 500 })
+  templateCache = { html, at: Date.now() }
+  return html
+}
+
+async function productPage(req, rawId) {
+  const template = await loadTemplate(req)
+  const id = Math.round(Number(rawId))
+  let product = null
+  if (Number.isFinite(id) && id > 0) {
+    try {
+      const p = await db()
+      const { rows } = await p.query('SELECT data FROM products WHERE id = $1', [id])
+      product = rows[0]?.data || null
+    } catch (err) {
+      // Veritabanına ulaşılamazsa site yine açılsın (genel önizlemeyle).
+      console.error('[page] ürün okunamadı', err?.message)
+      return { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' }, body: Buffer.from(template) }
+    }
+  }
+  const html = product && product.visible !== false
+    ? renderPage(template, productPageOptions({ ...product, id }, siteOrigin(req)))
+    : renderPage(template, {
+      title: 'Parça bulunamadı | Ravun',
+      description: 'Bu parça artık koleksiyonda değil. Benzerini sipariş etmek için Ravun Atölye ile iletişime geçin.',
+      url: `${siteOrigin(req)}/urun/${Number.isFinite(id) ? id : ''}`,
+      image: `${siteOrigin(req)}/og-image.jpg`,
+      noindex: true,
+    })
+  return {
+    status: product && product.visible !== false ? 200 : 404,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      // Kısa süre önbellekte kalır; panelde yapılan değişiklik en geç ~1 dk'da önizlemeye yansır.
+      'Cache-Control': 'public, max-age=0, s-maxage=60, stale-while-revalidate=300',
+    },
+    body: Buffer.from(html),
+  }
 }
 
 // ── HALKA AÇIK UÇLAR ──
@@ -864,6 +929,7 @@ export async function route(req) {
     if (seg[0] === 'catalog' && m === 'GET') return await getCatalog()
     if (seg[0] === 'sitemap' && (m === 'GET' || m === 'HEAD')) return await sitemap(req)
     if (seg[0] === 'gverify' && seg[1] && (m === 'GET' || m === 'HEAD')) return await googleVerify(seg[1])
+    if (seg[0] === 'page' && seg[1] === 'urun' && seg[2] && (m === 'GET' || m === 'HEAD')) return await productPage(req, seg[2])
     if (seg[0] === 'orders' && m === 'POST' && seg.length === 1) return await createOrder(req)
     if (seg[0] === 'orders' && seg[1] === 'track' && m === 'POST') return await trackOrder(req)
     if (seg[0] === 'auth' || seg[0] === 'me') {
